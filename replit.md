@@ -16,6 +16,23 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
 
+## Artifacts
+
+### SnapChat Clone (`artifacts/snapchat-clone`)
+- **Type**: react-vite
+- **Path**: `/`
+- **Description**: Fully functional Snapchat clone with local storage persistence
+- **Features**:
+  - No signup required - just name + username stored in localStorage
+  - Chat list with streaks (🔥), unread indicators, typing indicators
+  - Real-time-like chat view with auto-replies
+  - Text messages, image sharing (upload + stock photos), voice messages (via MediaRecorder API)
+  - Snaps with delivered/opened status
+  - Group chats and DMs
+  - Profile editing, streak tracking
+  - New chat creation with multiple friend selection (group chat support)
+  - Responsive layout (mobile + desktop)
+
 ## Key Commands
 
 - `pnpm run typecheck` — full typecheck across all packages
