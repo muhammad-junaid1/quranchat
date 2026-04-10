@@ -67,8 +67,8 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
     .set({ lastActivity: new Date() })
     .where(eq(conversationsTable.id, convId));
 
-  // Update streak
-  await updateStreak(convId, senderId).catch(() => {});
+  // Update streak — only counts for verse type
+  await updateStreak(convId, senderId, type || "text").catch(() => {});
 
   // Get all member IDs for broadcasting
   const members = await db

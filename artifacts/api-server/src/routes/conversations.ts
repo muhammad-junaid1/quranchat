@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, conversationsTable, conversationMembersTable, usersTable, messagesTable } from "@workspace/db";
-import { eq, and, inArray, desc, sql } from "drizzle-orm";
+import { eq, and, inArray, desc } from "drizzle-orm";
 import { getOnlineUsers } from "../lib/websocket";
 
 const router: IRouter = Router();
@@ -13,7 +13,6 @@ router.get("/conversations", async (req, res): Promise<void> => {
     return;
   }
 
-  // Get all conversation IDs for this user
   const memberships = await db
     .select()
     .from(conversationMembersTable)
@@ -25,14 +24,12 @@ router.get("/conversations", async (req, res): Promise<void> => {
   }
 
   const convIds = memberships.map((m) => m.conversationId);
-
   const conversations = await db
     .select()
     .from(conversationsTable)
     .where(inArray(conversationsTable.id, convIds))
     .orderBy(desc(conversationsTable.lastActivity));
 
-  // For each conversation, get members + last message + streaks
   const onlineIds = new Set(getOnlineUsers());
 
   const result = await Promise.all(
@@ -86,7 +83,6 @@ router.post("/conversations", async (req, res): Promise<void> => {
   if (!isGroupConv) {
     const otherId = allIds.find((id) => id !== creatorId);
     if (otherId) {
-      // Find existing DM
       const creatorConvs = await db
         .select()
         .from(conversationMembersTable)
@@ -103,17 +99,16 @@ router.post("/conversations", async (req, res): Promise<void> => {
             )
           );
         if (otherMember.length > 0) {
-          // Check it's only 2 members
           const allMembers = await db
             .select()
             .from(conversationMembersTable)
             .where(eq(conversationMembersTable.conversationId, m.conversationId));
           if (allMembers.length === 2) {
-            const conv = await db
+            const [conv] = await db
               .select()
               .from(conversationsTable)
               .where(eq(conversationsTable.id, m.conversationId));
-            res.json({ ...conv[0], existing: true });
+            res.json({ ...conv, existing: true });
             return;
           }
         }
@@ -126,7 +121,6 @@ router.post("/conversations", async (req, res): Promise<void> => {
     .values({ isGroup: isGroupConv, name: name || null })
     .returning();
 
-  // Add all members
   await db.insert(conversationMembersTable).values(
     allIds.map((uid) => ({ conversationId: conv.id, userId: uid }))
   );
@@ -139,8 +133,11 @@ router.post("/conversations", async (req, res): Promise<void> => {
   res.status(201).json({ ...conv, members: users, lastMessage: null, streak: 0 });
 });
 
-// Update streak when a message is sent
-export async function updateStreak(conversationId: string, senderId: string): Promise<void> {
+// Update streak — only triggered by verse messages
+export async function updateStreak(conversationId: string, senderId: string, messageType: string): Promise<void> {
+  // Streaks only count for verse exchanges
+  if (messageType !== "verse") return;
+
   const today = new Date().toISOString().split("T")[0];
 
   const [membership] = await db
@@ -158,7 +155,6 @@ export async function updateStreak(conversationId: string, senderId: string): Pr
   const lastDate = membership.lastStreakDate;
 
   if (!lastDate) {
-    // First message ever
     await db
       .update(conversationMembersTable)
       .set({ streak: 1, lastStreakDate: today })
@@ -176,10 +172,8 @@ export async function updateStreak(conversationId: string, senderId: string): Pr
   const diffDays = Math.floor((todayDate.getTime() - last.getTime()) / 86400000);
 
   if (diffDays === 0) {
-    // Same day, no change
     return;
   } else if (diffDays === 1) {
-    // Consecutive day — increment
     await db
       .update(conversationMembersTable)
       .set({ streak: (membership.streak || 0) + 1, lastStreakDate: today })
@@ -190,7 +184,6 @@ export async function updateStreak(conversationId: string, senderId: string): Pr
         )
       );
   } else {
-    // Streak broken
     await db
       .update(conversationMembersTable)
       .set({ streak: 1, lastStreakDate: today })

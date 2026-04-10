@@ -2,7 +2,8 @@ import { cn } from "@/lib/utils";
 import type { ApiConversation } from "@/lib/api";
 import Avatar from "./Avatar";
 import { useApp } from "@/lib/context";
-import { Camera, Image as ImgIcon, Mic } from "lucide-react";
+import { Image as ImgIcon, Mic, BookOpen } from "lucide-react";
+import { parseVerseShare } from "@/lib/quran";
 
 interface Props {
   conversation: ApiConversation;
@@ -42,10 +43,10 @@ export default function ConversationItem({ conversation, isActive, onClick }: Pr
     if (lastMsg.type === "text") return <>{prefix}{lastMsg.content}</>;
     if (lastMsg.type === "image") return <><ImgIcon className="inline w-3 h-3 mr-1" />{prefix}Photo</>;
     if (lastMsg.type === "voice") return <><Mic className="inline w-3 h-3 mr-1" />{prefix}Voice Note</>;
-    if (lastMsg.type === "snap") {
-      return lastMsg.status === "delivered"
-        ? <span className="text-red-400">{prefix}Delivered</span>
-        : <span className="text-white/40">{prefix}Opened</span>;
+    if (lastMsg.type === "verse") {
+      const v = parseVerseShare(lastMsg.content);
+      if (v) return <><BookOpen className="inline w-3 h-3 mr-1 text-emerald-400" /><span className="text-emerald-400/80">{prefix}{v.surahNameEn} {v.surah}:{v.ayah}</span></>;
+      return <><BookOpen className="inline w-3 h-3 mr-1 text-emerald-400" />{prefix}Verse</>;
     }
     return null;
   }

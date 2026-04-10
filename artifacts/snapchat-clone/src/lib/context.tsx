@@ -22,11 +22,17 @@ interface TypingState {
   [convId: string]: { userId: string; userName: string; expiresAt: number }[];
 }
 
+// Optimistic message: same as ApiMessage but with optional local fields
+export interface OptimisticMessage extends ApiMessage {
+  _localStatus?: "sending" | "failed";
+  _localId?: string;
+}
+
 interface AppContextValue {
   session: Session | null;
   currentUser: ApiUser | null;
   conversations: ApiConversation[];
-  messages: Record<string, ApiMessage[]>;
+  messages: Record<string, OptimisticMessage[]>;
   typing: TypingState;
   onlineUsers: Set<string>;
 
@@ -37,6 +43,7 @@ interface AppContextValue {
   loadConversations(): Promise<void>;
   loadMessages(conversationId: string): Promise<void>;
   sendMessage(conversationId: string, type: string, content: string, duration?: number): Promise<void>;
+  retrySend(conversationId: string, localId: string): Promise<void>;
   createConversation(participantIds: string[], isGroup?: boolean, name?: string): Promise<ApiConversation>;
 
   startTyping(conversationId: string): void;
@@ -61,11 +68,17 @@ function saveSession(s: Session | null) {
   else localStorage.removeItem(SESSION_KEY);
 }
 
+// Store pending messages for retry
+const pendingMessages = new Map<
+  string,
+  { conversationId: string; type: string; content: string; duration?: number }
+>();
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(loadSession);
   const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
-  const [messages, setMessages] = useState<Record<string, ApiMessage[]>>({});
+  const [messages, setMessages] = useState<Record<string, OptimisticMessage[]>>({});
   const [typing, setTyping] = useState<TypingState>({});
   const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
@@ -88,8 +101,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!session) return;
     try {
       const msgs = await api.messages.list(conversationId);
-      setMessages((prev) => ({ ...prev, [conversationId]: msgs }));
-      // Mark as opened
+      // Merge with any existing optimistic messages
+      setMessages((prev) => {
+        const existing = prev[conversationId] || [];
+        const localPending = existing.filter((m) => m._localStatus === "sending" || m._localStatus === "failed");
+        // Remove local messages whose content matches a real one (dedup)
+        const realIds = new Set(msgs.map((m) => m.id));
+        const stillPending = localPending.filter((m) => !realIds.has(m.id));
+        return { ...prev, [conversationId]: [...msgs, ...stillPending] };
+      });
       api.messages.markOpened(conversationId, session.userId).catch(() => {});
     } catch {
       // ignore
@@ -99,18 +119,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // WebSocket setup
   useEffect(() => {
     if (!session) return;
-
     snapWS.connect(session.userId);
 
     const unsubs = [
       snapWS.on("message:new", (data) => {
         const msg = data.message as ApiMessage;
         const convId = data.conversationId as string;
-        setMessages((prev) => ({
-          ...prev,
-          [convId]: [...(prev[convId] || []), msg],
-        }));
-        // Update last message in conversations
+        setMessages((prev) => {
+          const existing = prev[convId] || [];
+          // Don't duplicate
+          if (existing.find((m) => m.id === msg.id)) return prev;
+          return { ...prev, [convId]: [...existing, msg] };
+        });
         setConversations((prev) =>
           prev.map((c) =>
             c.id === convId
@@ -125,13 +145,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const userId = data.userId as string;
         const userName = data.userName as string;
         const expiresAt = Date.now() + 5000;
-
         setTyping((prev) => {
           const existing = (prev[convId] || []).filter((t) => t.userId !== userId);
           return { ...prev, [convId]: [...existing, { userId, userName, expiresAt }] };
         });
-
-        // Auto-expire
         if (typingTimeouts.current[`${convId}:${userId}`]) {
           clearTimeout(typingTimeouts.current[`${convId}:${userId}`]);
         }
@@ -171,16 +188,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session?.userId]);
 
-  // Load user profile and conversations on login
   useEffect(() => {
     if (!session) return;
-    api.users.get(session.userId)
-      .then(setCurrentUser)
-      .catch(() => {});
+    api.users.get(session.userId).then(setCurrentUser).catch(() => {});
     loadConversations();
   }, [session?.userId]);
 
-  // Heartbeat
   useEffect(() => {
     if (!session) return;
     heartbeatInterval.current = setInterval(() => {
@@ -222,33 +235,117 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!session || !currentUser) return;
     const updated = await api.users.update(session.userId, data);
     setCurrentUser(updated);
-    const newSession: Session = { ...session, ...data, name: data.name ?? session.name, colorTheme: data.colorTheme ?? session.colorTheme };
+    const newSession: Session = {
+      ...session,
+      name: data.name ?? session.name,
+      colorTheme: data.colorTheme ?? session.colorTheme,
+    };
     saveSession(newSession);
     setSession(newSession);
   }
 
+  // Optimistic send — adds message locally first
   async function sendMessage(conversationId: string, type: string, content: string, duration?: number) {
-    if (!session) return;
-    const msg = await api.messages.send(conversationId, session.userId, type, content, duration);
+    if (!session || !currentUser) return;
+
+    const localId = `local-${Date.now()}-${Math.random()}`;
+    const now = new Date().toISOString();
+
+    const optimistic: OptimisticMessage = {
+      id: localId,
+      conversationId,
+      senderId: session.userId,
+      type,
+      content,
+      audioDuration: duration ?? null,
+      status: "delivered",
+      createdAt: now,
+      sender: currentUser,
+      _localStatus: "sending",
+      _localId: localId,
+    };
+
+    // Store for potential retry
+    pendingMessages.set(localId, { conversationId, type, content, duration });
+
+    // Add to state immediately
     setMessages((prev) => ({
       ...prev,
-      [conversationId]: [...(prev[conversationId] || []), msg],
+      [conversationId]: [...(prev[conversationId] || []), optimistic],
     }));
+
+    // Update conversation preview
     setConversations((prev) =>
       prev.map((c) =>
         c.id === conversationId
-          ? { ...c, lastMessage: msg, lastActivity: new Date().toISOString() }
+          ? { ...c, lastMessage: optimistic as ApiMessage, lastActivity: now }
           : c
       )
     );
+
+    try {
+      const real = await api.messages.send(conversationId, session.userId, type, content, duration);
+      // Replace optimistic with real
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] || []).map((m) =>
+          m._localId === localId ? { ...real } : m
+        ),
+      }));
+      pendingMessages.delete(localId);
+    } catch {
+      // Mark as failed
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] || []).map((m) =>
+          m._localId === localId ? { ...m, _localStatus: "failed" } : m
+        ),
+      }));
+    }
+  }
+
+  async function retrySend(conversationId: string, localId: string) {
+    const pending = pendingMessages.get(localId);
+    if (!pending || !session) return;
+
+    // Set back to sending
+    setMessages((prev) => ({
+      ...prev,
+      [conversationId]: (prev[conversationId] || []).map((m) =>
+        m._localId === localId ? { ...m, _localStatus: "sending" } : m
+      ),
+    }));
+
+    try {
+      const real = await api.messages.send(
+        pending.conversationId,
+        session.userId,
+        pending.type,
+        pending.content,
+        pending.duration
+      );
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] || []).map((m) =>
+          m._localId === localId ? { ...real } : m
+        ),
+      }));
+      pendingMessages.delete(localId);
+    } catch {
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] || []).map((m) =>
+          m._localId === localId ? { ...m, _localStatus: "failed" } : m
+        ),
+      }));
+    }
   }
 
   async function createConversation(participantIds: string[], isGroup?: boolean, name?: string): Promise<ApiConversation> {
     if (!session) throw new Error("Not logged in");
     const conv = await api.conversations.create(session.userId, participantIds, isGroup, name);
     setConversations((prev) => {
-      const existing = prev.find((c) => c.id === conv.id);
-      if (existing) return prev;
+      if (prev.find((c) => c.id === conv.id)) return prev;
       return [conv, ...prev];
     });
     return conv;
@@ -258,16 +355,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   function startTyping(conversationId: string) {
     if (!session || !currentUser) return;
-    snapWS.send({
-      type: "typing:start",
-      conversationId,
-      userName: currentUser.name,
-    });
-    // Auto stop after 4s
+    snapWS.send({ type: "typing:start", conversationId, userName: currentUser.name });
     if (typingTimers.current[conversationId]) clearTimeout(typingTimers.current[conversationId]);
-    typingTimers.current[conversationId] = setTimeout(() => {
-      stopTyping(conversationId);
-    }, 4000);
+    typingTimers.current[conversationId] = setTimeout(() => stopTyping(conversationId), 4000);
   }
 
   function stopTyping(conversationId: string) {
@@ -294,6 +384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadConversations,
         loadMessages,
         sendMessage,
+        retrySend,
         createConversation,
         startTyping,
         stopTyping,

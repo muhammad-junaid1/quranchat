@@ -1,6 +1,6 @@
-# Snapchat Clone — Project Overview
+# Ayat (آيات) — Quran Verse Sharing App
 
-A fully functional Snapchat clone built with React+Vite (frontend) and Express+Node.js (backend), featuring real-time messaging via WebSocket.
+A full-stack web app for sharing Quran verses in real-time conversations. Built with React+Vite (frontend) and Express+Node.js (backend) with WebSocket support.
 
 ## Architecture
 
@@ -10,86 +10,91 @@ A fully functional Snapchat clone built with React+Vite (frontend) and Express+N
 - `lib/db/` — Drizzle ORM schema and database client (`@workspace/db`)
 
 ### Database (PostgreSQL)
-Four tables managed via Drizzle ORM:
 - **users** — id, name, username (unique), colorTheme, createdAt, lastSeen
 - **conversations** — id, isGroup, name, createdAt, lastActivity
 - **conversation_members** — conversationId, userId, joinedAt, streak, lastStreakDate
 - **messages** — id, conversationId, senderId, type, content, audioDuration, status, createdAt
 
-## Features
+## Core Features
 
 ### Auth
-- No traditional auth — register with name + username
-- Same username = sign back in (upserts the record, updates name/color)
-- Session stored in `localStorage` as `snap_session` key
+- No passwords — register with name + username (same username = sign back in)
+- Session stored in localStorage as `snap_session`
+
+### Optimistic Messaging
+- Messages appear instantly when sent (before server confirmation)
+- Failed messages show red "Failed · Tap to retry" with one-tap retry
+- Pending messages stored in `pendingMessages` Map with local IDs (prefixed `local-`)
+
+### Quran Reader
+- Full-screen distraction-free reading mode
+- Fetches from alquran.cloud API (Arabic: quran-uthmani, Translation: en.asad)
+- Amiri Quran font for Arabic text, Inter for translation
+- Arabic right-aligned with generous line-height for readability
+- Bismillah header (except Surah 9 Al-Tawbah)
+- Surah search and navigation (114 surahs)
+- Translation toggle (EN on/off)
+- Per-verse "Share verse" button on hover → opens conversation selector → sends verse as message
+
+### Verse Messages
+- Type: `"verse"` with JSON content: `{surah, ayah, surahNameAr, surahNameEn, arabic, translation}`
+- Displayed as beautiful cards in chat with Arabic text, translation, and "Read in Quran" button
+- Tapping "Read in Quran" opens reader at that surah/ayah
+- Verse preview in conversation list shows surah name and ayah reference
+
+### Streaks 🔥
+- **Only count when Quran verses are exchanged** (type="verse"), not regular messages
+- Per-user per-conversation streak counter
+- Increments on consecutive-day verse exchanges, resets if > 1 day gap
 
 ### Real-time
-- WebSocket server at `/ws?userId=<uuid>`
+- WebSocket at `/ws?userId=<uuid>`
 - Events: `message:new`, `typing:start`, `typing:stop`, `user:online`, `user:offline`
 - Auto-reconnect with exponential backoff
 
 ### Messaging
-- Text messages, image sharing (base64 or URL), voice messages (base64 WebM)
-- Snap delivery/opened status with visual indicators
+- Text, images (base64/URL), voice messages (MediaRecorder → base64 WebM)
 - Emoji picker via `@emoji-mart/react`
-- Voice recording via MediaRecorder API, stored as base64 in DB
-
-### Streaks
-- Per-user per-conversation streak counter
-- Increments on consecutive-day messages
-- Resets if > 1 day gap
-
-### UI/UX
-- Black & white primary theme (dark: `#141414`/`#1a1a1a`)
-- Per-user accent color (12 presets, chosen at onboarding or profile edit)
-- Group chat creation (select multiple users)
-- Online presence indicators
-- Typing indicators with bouncing dots
-- Mobile-responsive: sidebar hides when viewing chat
 
 ## Key Files
 
 ### Backend
-- `artifacts/api-server/src/index.ts` — HTTP server setup with WebSocket
-- `artifacts/api-server/src/lib/websocket.ts` — WebSocket server + broadcast logic
-- `artifacts/api-server/src/routes/users.ts` — User registration, search, heartbeat
-- `artifacts/api-server/src/routes/conversations.ts` — Conversation CRUD + streak logic
-- `artifacts/api-server/src/routes/messages.ts` — Message send/list/mark-opened
+- `artifacts/api-server/src/index.ts` — HTTP+WebSocket server
+- `artifacts/api-server/src/lib/websocket.ts` — WebSocket broadcast logic
+- `artifacts/api-server/src/routes/conversations.ts` — CRUD + streak (verse-only)
+- `artifacts/api-server/src/routes/messages.ts` — Send/list/mark-opened
+- `artifacts/api-server/src/routes/users.ts` — Register, search, heartbeat
 
 ### Frontend
-- `artifacts/snapchat-clone/src/lib/api.ts` — REST API client
-- `artifacts/snapchat-clone/src/lib/ws.ts` — WebSocket client (singleton)
-- `artifacts/snapchat-clone/src/lib/context.tsx` — React context with all state
-- `artifacts/snapchat-clone/src/pages/Onboarding.tsx` — Color picker + registration form
-- `artifacts/snapchat-clone/src/pages/MainLayout.tsx` — Sidebar + chat area
-- `artifacts/snapchat-clone/src/components/ChatView.tsx` — Messages, voice, emoji, images
-- `artifacts/snapchat-clone/src/components/NewChatModal.tsx` — User search + group creation
-- `artifacts/snapchat-clone/src/components/ProfileModal.tsx` — Edit name/color, sign out
+- `src/lib/api.ts` — REST API client
+- `src/lib/ws.ts` — WebSocket singleton with auto-reconnect
+- `src/lib/context.tsx` — React context with optimistic message state
+- `src/lib/quran.ts` — Quran API client with in-memory caching
+- `src/pages/Onboarding.tsx` — Color picker + registration
+- `src/pages/MainLayout.tsx` — Sidebar with "Read Quran" entry point
+- `src/components/ChatView.tsx` — Messages, verse cards, voice, emoji, Quran button
+- `src/components/QuranReader.tsx` — Full-screen Quran reading with verse sharing
+- `src/components/NewChatModal.tsx` — User search + group creation
+
+## Fonts
+- **Amiri Quran** — for Quranic Arabic text in reader
+- **Amiri** — for Arabic text in verse cards and UI elements
+- **Inter** — for all Latin/English text
 
 ## API Endpoints
-
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | /api/users/register | Register or sign in |
-| GET | /api/users/search?q=&excludeId= | Search users |
-| GET | /api/users/:id | Get user by ID |
-| PATCH | /api/users/:id | Update name/color |
+| GET | /api/users/search | Search users |
+| PATCH | /api/users/:id | Update profile |
 | POST | /api/users/:id/heartbeat | Update lastSeen |
-| GET | /api/conversations?userId= | List user's conversations |
+| GET | /api/conversations | List user's conversations |
 | POST | /api/conversations | Create conversation |
 | GET | /api/conversations/:id/messages | Get messages |
-| POST | /api/conversations/:id/messages | Send message |
+| POST | /api/conversations/:id/messages | Send message (triggers streak if verse) |
 | PATCH | /api/conversations/:id/messages/opened | Mark as opened |
 
-## Environment Variables
-- `DATABASE_URL` — PostgreSQL connection string (auto-provisioned)
-- `SESSION_SECRET` — Secret for session management
+## Env Variables
+- `DATABASE_URL` — PostgreSQL connection (auto-provisioned)
+- `SESSION_SECRET` — Session secret
 - `PORT` — Auto-assigned per artifact
-
-## Tech Stack
-- React 19 + TypeScript + Vite 7
-- Tailwind CSS v4 + shadcn/ui
-- Express.js + ws (WebSocket)
-- Drizzle ORM + PostgreSQL
-- @emoji-mart/react for emoji picker
-- pnpm workspaces monorepo
