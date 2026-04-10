@@ -1,241 +1,305 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
-  useReducer,
   useRef,
+  useState,
 } from "react";
-import {
-  AppState,
-  Conversation,
-  Message,
-  User,
-  generateId,
-  initializeUserState,
-  loadState,
-  saveState,
-} from "./store";
+import { api, ApiConversation, ApiMessage, ApiUser } from "./api";
+import { snapWS } from "./ws";
 
-type Action =
-  | { type: "SET_USER"; user: User }
-  | { type: "SEND_MESSAGE"; message: Omit<Message, "id" | "timestamp"> }
-  | { type: "ADD_USER"; user: User }
-  | { type: "CREATE_CONVERSATION"; conversation: Conversation }
-  | { type: "MARK_READ"; conversationId: string }
-  | { type: "SET_TYPING"; conversationId: string; userIds: string[] }
-  | { type: "UPDATE_MESSAGE_STATUS"; messageId: string; conversationId: string; status: Message["status"] }
-  | { type: "SET_STREAK"; conversationId: string; streak: number }
-  | { type: "LOAD_STATE"; state: AppState };
+const SESSION_KEY = "snap_session";
 
-function reducer(state: AppState, action: Action): AppState {
-  switch (action.type) {
-    case "LOAD_STATE":
-      return action.state;
+interface Session {
+  userId: string;
+  name: string;
+  username: string;
+  colorTheme: string;
+}
 
-    case "SET_USER": {
-      const existing = state.users.find((u) => u.id === action.user.id);
-      const users = existing
-        ? state.users.map((u) => (u.id === action.user.id ? action.user : u))
-        : [...state.users, action.user];
-      const initData = !state.conversations.length
-        ? initializeUserState(action.user.id)
-        : {};
-      return { ...state, ...initData, currentUser: action.user, users };
-    }
-
-    case "ADD_USER":
-      return {
-        ...state,
-        users: [...state.users.filter((u) => u.id !== action.user.id), action.user],
-      };
-
-    case "SEND_MESSAGE": {
-      const msg: Message = {
-        ...action.message,
-        id: generateId(),
-        timestamp: Date.now(),
-      };
-      const existing = state.messages[msg.conversationId] || [];
-      const conversations = state.conversations.map((c) =>
-        c.id === msg.conversationId
-          ? { ...c, lastMessage: msg, lastActivity: msg.timestamp, unread: false }
-          : c
-      );
-      return {
-        ...state,
-        conversations,
-        messages: {
-          ...state.messages,
-          [msg.conversationId]: [...existing, msg],
-        },
-      };
-    }
-
-    case "CREATE_CONVERSATION": {
-      const already = state.conversations.find(
-        (c) =>
-          !c.isGroup &&
-          c.participantIds.length === action.conversation.participantIds.length &&
-          action.conversation.participantIds.every((id) => c.participantIds.includes(id))
-      );
-      if (already) return state;
-      return {
-        ...state,
-        conversations: [action.conversation, ...state.conversations],
-        messages: { ...state.messages, [action.conversation.id]: [] },
-      };
-    }
-
-    case "MARK_READ":
-      return {
-        ...state,
-        conversations: state.conversations.map((c) =>
-          c.id === action.conversationId ? { ...c, unread: false } : c
-        ),
-      };
-
-    case "SET_TYPING":
-      return {
-        ...state,
-        conversations: state.conversations.map((c) =>
-          c.id === action.conversationId
-            ? { ...c, typing: action.userIds }
-            : c
-        ),
-      };
-
-    case "UPDATE_MESSAGE_STATUS":
-      return {
-        ...state,
-        messages: {
-          ...state.messages,
-          [action.conversationId]: (state.messages[action.conversationId] || []).map(
-            (m) =>
-              m.id === action.messageId ? { ...m, status: action.status } : m
-          ),
-        },
-      };
-
-    case "SET_STREAK":
-      return {
-        ...state,
-        conversations: state.conversations.map((c) =>
-          c.id === action.conversationId
-            ? { ...c, streak: action.streak, streakEmoji: action.streak > 0 ? "🔥" : undefined }
-            : c
-        ),
-      };
-
-    default:
-      return state;
-  }
+interface TypingState {
+  [convId: string]: { userId: string; userName: string; expiresAt: number }[];
 }
 
 interface AppContextValue {
-  state: AppState;
-  dispatch: React.Dispatch<Action>;
-  sendMessage: (
-    conversationId: string,
-    type: Message["type"],
-    content: string,
-    duration?: number
-  ) => void;
-  getUser: (id: string) => User | undefined;
-  getConversationName: (conv: Conversation) => string;
-  getOtherParticipant: (conv: Conversation) => User | undefined;
+  session: Session | null;
+  currentUser: ApiUser | null;
+  conversations: ApiConversation[];
+  messages: Record<string, ApiMessage[]>;
+  typing: TypingState;
+  onlineUsers: Set<string>;
+
+  login(name: string, username: string, colorTheme: string): Promise<void>;
+  logout(): void;
+  updateProfile(data: { name?: string; colorTheme?: string }): Promise<void>;
+
+  loadConversations(): Promise<void>;
+  loadMessages(conversationId: string): Promise<void>;
+  sendMessage(conversationId: string, type: string, content: string, duration?: number): Promise<void>;
+  createConversation(participantIds: string[], isGroup?: boolean, name?: string): Promise<ApiConversation>;
+
+  startTyping(conversationId: string): void;
+  stopTyping(conversationId: string): void;
+
+  isLoading: boolean;
+  error: string | null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function loadSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+}
+
+function saveSession(s: Session | null) {
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, loadState);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [session, setSession] = useState<Session | null>(loadSession);
+  const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
+  const [conversations, setConversations] = useState<ApiConversation[]>([]);
+  const [messages, setMessages] = useState<Record<string, ApiMessage[]>>({});
+  const [typing, setTyping] = useState<TypingState>({});
+  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const typingTimeouts = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const heartbeatInterval = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const loadConversations = useCallback(async () => {
+    if (!session) return;
+    try {
+      const convs = await api.conversations.list(session.userId);
+      setConversations(convs);
+    } catch (e: unknown) {
+      const err = e as Error;
+      setError(err.message);
+    }
+  }, [session]);
+
+  const loadMessages = useCallback(async (conversationId: string) => {
+    if (!session) return;
+    try {
+      const msgs = await api.messages.list(conversationId);
+      setMessages((prev) => ({ ...prev, [conversationId]: msgs }));
+      // Mark as opened
+      api.messages.markOpened(conversationId, session.userId).catch(() => {});
+    } catch {
+      // ignore
+    }
+  }, [session]);
+
+  // WebSocket setup
   useEffect(() => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => saveState(state), 500);
-    return () => { if (saveTimer.current) clearTimeout(saveTimer.current); };
-  }, [state]);
+    if (!session) return;
 
-  function sendMessage(
-    conversationId: string,
-    type: Message["type"],
-    content: string,
-    duration?: number
-  ) {
-    if (!state.currentUser) return;
-    dispatch({
-      type: "SEND_MESSAGE",
-      message: {
-        conversationId,
-        senderId: state.currentUser.id,
-        type,
-        content,
-        status: "delivered",
-        duration,
-        opened: false,
-      },
-    });
+    snapWS.connect(session.userId);
 
-    // Simulate a reply after random delay for non-group chats
-    const conv = state.conversations.find((c) => c.id === conversationId);
-    if (conv && !conv.isGroup) {
-      const otherId = conv.participantIds.find((id) => id !== state.currentUser!.id);
-      if (otherId) {
-        const delay = 2000 + Math.random() * 5000;
-        setTimeout(() => {
-          dispatch({ type: "SET_TYPING", conversationId, userIds: [otherId] });
-          setTimeout(() => {
-            dispatch({ type: "SET_TYPING", conversationId, userIds: [] });
-            const replies = [
-              "haha yes!",
-              "omg same",
-              "let's goo",
-              "wait really?",
-              "that's so funny",
-              "can't wait!",
-              "sure thing!",
-              "for real??",
-            ];
-            const reply = replies[Math.floor(Math.random() * replies.length)];
-            dispatch({
-              type: "SEND_MESSAGE",
-              message: {
-                conversationId,
-                senderId: otherId,
-                type: "text",
-                content: reply,
-                status: "delivered",
-                opened: false,
-              },
-            });
-          }, 1500 + Math.random() * 2000);
-        }, delay);
-      }
+    const unsubs = [
+      snapWS.on("message:new", (data) => {
+        const msg = data.message as ApiMessage;
+        const convId = data.conversationId as string;
+        setMessages((prev) => ({
+          ...prev,
+          [convId]: [...(prev[convId] || []), msg],
+        }));
+        // Update last message in conversations
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? { ...c, lastMessage: msg, lastActivity: new Date().toISOString() }
+              : c
+          )
+        );
+      }),
+
+      snapWS.on("typing:start", (data) => {
+        const convId = data.conversationId as string;
+        const userId = data.userId as string;
+        const userName = data.userName as string;
+        const expiresAt = Date.now() + 5000;
+
+        setTyping((prev) => {
+          const existing = (prev[convId] || []).filter((t) => t.userId !== userId);
+          return { ...prev, [convId]: [...existing, { userId, userName, expiresAt }] };
+        });
+
+        // Auto-expire
+        if (typingTimeouts.current[`${convId}:${userId}`]) {
+          clearTimeout(typingTimeouts.current[`${convId}:${userId}`]);
+        }
+        typingTimeouts.current[`${convId}:${userId}`] = setTimeout(() => {
+          setTyping((prev) => ({
+            ...prev,
+            [convId]: (prev[convId] || []).filter((t) => t.userId !== userId),
+          }));
+        }, 5000);
+      }),
+
+      snapWS.on("typing:stop", (data) => {
+        const convId = data.conversationId as string;
+        const userId = data.userId as string;
+        setTyping((prev) => ({
+          ...prev,
+          [convId]: (prev[convId] || []).filter((t) => t.userId !== userId),
+        }));
+      }),
+
+      snapWS.on("user:online", (data) => {
+        setOnlineUsers((prev) => new Set([...prev, data.userId as string]));
+      }),
+
+      snapWS.on("user:offline", (data) => {
+        setOnlineUsers((prev) => {
+          const next = new Set(prev);
+          next.delete(data.userId as string);
+          return next;
+        });
+      }),
+    ];
+
+    return () => {
+      unsubs.forEach((u) => u());
+      snapWS.disconnect();
+    };
+  }, [session?.userId]);
+
+  // Load user profile and conversations on login
+  useEffect(() => {
+    if (!session) return;
+    api.users.get(session.userId)
+      .then(setCurrentUser)
+      .catch(() => {});
+    loadConversations();
+  }, [session?.userId]);
+
+  // Heartbeat
+  useEffect(() => {
+    if (!session) return;
+    heartbeatInterval.current = setInterval(() => {
+      api.users.heartbeat(session.userId).catch(() => {});
+    }, 30000);
+    return () => {
+      if (heartbeatInterval.current) clearInterval(heartbeatInterval.current);
+    };
+  }, [session?.userId]);
+
+  async function login(name: string, username: string, colorTheme: string) {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const user = await api.users.register(name, username, colorTheme);
+      const s: Session = { userId: user.id, name: user.name, username: user.username, colorTheme: user.colorTheme };
+      saveSession(s);
+      setSession(s);
+      setCurrentUser(user);
+    } catch (e: unknown) {
+      const err = e as Error;
+      setError(err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
     }
   }
 
-  function getUser(id: string): User | undefined {
-    if (state.currentUser?.id === id) return state.currentUser;
-    return state.users.find((u) => u.id === id);
+  function logout() {
+    snapWS.disconnect();
+    saveSession(null);
+    setSession(null);
+    setCurrentUser(null);
+    setConversations([]);
+    setMessages({});
   }
 
-  function getConversationName(conv: Conversation): string {
-    if (conv.isGroup && conv.name) return conv.name;
-    const other = getOtherParticipant(conv);
-    return other?.name ?? "Unknown";
+  async function updateProfile(data: { name?: string; colorTheme?: string }) {
+    if (!session || !currentUser) return;
+    const updated = await api.users.update(session.userId, data);
+    setCurrentUser(updated);
+    const newSession: Session = { ...session, ...data, name: data.name ?? session.name, colorTheme: data.colorTheme ?? session.colorTheme };
+    saveSession(newSession);
+    setSession(newSession);
   }
 
-  function getOtherParticipant(conv: Conversation): User | undefined {
-    const otherId = conv.participantIds.find(
-      (id) => id !== state.currentUser?.id
+  async function sendMessage(conversationId: string, type: string, content: string, duration?: number) {
+    if (!session) return;
+    const msg = await api.messages.send(conversationId, session.userId, type, content, duration);
+    setMessages((prev) => ({
+      ...prev,
+      [conversationId]: [...(prev[conversationId] || []), msg],
+    }));
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId
+          ? { ...c, lastMessage: msg, lastActivity: new Date().toISOString() }
+          : c
+      )
     );
-    return otherId ? getUser(otherId) : undefined;
+  }
+
+  async function createConversation(participantIds: string[], isGroup?: boolean, name?: string): Promise<ApiConversation> {
+    if (!session) throw new Error("Not logged in");
+    const conv = await api.conversations.create(session.userId, participantIds, isGroup, name);
+    setConversations((prev) => {
+      const existing = prev.find((c) => c.id === conv.id);
+      if (existing) return prev;
+      return [conv, ...prev];
+    });
+    return conv;
+  }
+
+  const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  function startTyping(conversationId: string) {
+    if (!session || !currentUser) return;
+    snapWS.send({
+      type: "typing:start",
+      conversationId,
+      userName: currentUser.name,
+    });
+    // Auto stop after 4s
+    if (typingTimers.current[conversationId]) clearTimeout(typingTimers.current[conversationId]);
+    typingTimers.current[conversationId] = setTimeout(() => {
+      stopTyping(conversationId);
+    }, 4000);
+  }
+
+  function stopTyping(conversationId: string) {
+    if (!session) return;
+    if (typingTimers.current[conversationId]) {
+      clearTimeout(typingTimers.current[conversationId]);
+      delete typingTimers.current[conversationId];
+    }
+    snapWS.send({ type: "typing:stop", conversationId });
   }
 
   return (
     <AppContext.Provider
-      value={{ state, dispatch, sendMessage, getUser, getConversationName, getOtherParticipant }}
+      value={{
+        session,
+        currentUser,
+        conversations,
+        messages,
+        typing,
+        onlineUsers,
+        login,
+        logout,
+        updateProfile,
+        loadConversations,
+        loadMessages,
+        sendMessage,
+        createConversation,
+        startTyping,
+        stopTyping,
+        isLoading,
+        error,
+      }}
     >
       {children}
     </AppContext.Provider>
@@ -244,6 +308,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
 export function useApp() {
   const ctx = useContext(AppContext);
-  if (!ctx) throw new Error("useApp must be used within AppProvider");
+  if (!ctx) throw new Error("useApp must be within AppProvider");
   return ctx;
 }

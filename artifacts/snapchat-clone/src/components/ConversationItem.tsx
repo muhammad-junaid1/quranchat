@@ -1,171 +1,119 @@
-import { cn, formatRelativeTime } from "@/lib/utils";
-import type { Conversation, Message } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import type { ApiConversation } from "@/lib/api";
 import Avatar from "./Avatar";
 import { useApp } from "@/lib/context";
-import { Camera, Image, Mic } from "lucide-react";
+import { Camera, Image as ImgIcon, Mic } from "lucide-react";
 
-interface ConversationItemProps {
-  conversation: Conversation;
+interface Props {
+  conversation: ApiConversation;
   isActive?: boolean;
   onClick: () => void;
 }
 
-function getMessagePreview(msg: Message, isMe: boolean): React.ReactNode {
-  const prefix = isMe ? <span className="text-muted-foreground">Me · </span> : null;
-  if (msg.type === "text") {
-    return <>{prefix}<span className="truncate">{msg.content}</span></>;
-  }
-  if (msg.type === "image") {
-    return (
-      <>{prefix}<Image className="inline w-3 h-3 mr-1" /><span>Photo</span></>
-    );
-  }
-  if (msg.type === "voice") {
-    return (
-      <>{prefix}<Mic className="inline w-3 h-3 mr-1" /><span>Voice Note</span></>
-    );
-  }
-  if (msg.type === "snap") {
-    if (msg.status === "delivered") {
-      return <>{prefix}<Camera className="inline w-3 h-3 mr-1 text-[#FF4F4F]" /><span className="text-[#FF4F4F]">Delivered</span></>;
-    }
-    if (msg.status === "opened") {
-      return <>{prefix}<Camera className="inline w-3 h-3 mr-1 text-muted-foreground" /><span>Opened</span></>;
-    }
-    return <>{prefix}<Camera className="inline w-3 h-3 mr-1" /><span>Snap</span></>;
-  }
-  return null;
+function formatRelTime(ts: string): string {
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(diff / 3600000);
+  const days = Math.floor(diff / 86400000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m`;
+  if (hours < 24) return `${hours}h`;
+  return `${days}d`;
 }
 
-function StatusIcon({ conv, hasUnread }: { conv: Conversation; hasUnread: boolean }) {
-  if (conv.unread && hasUnread) {
-    return (
-      <div className="w-4 h-4 rounded-sm bg-[#0EABF4] flex-shrink-0" />
-    );
-  }
-  if (conv.lastMessage?.status === "delivered" && conv.lastMessage.senderId) {
-    return (
-      <div className="w-4 h-4 flex-shrink-0">
-        <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
-          <polygon points="2,8 8,14 14,2" fill="#FF4F4F" />
-        </svg>
-      </div>
-    );
-  }
-  if (conv.lastMessage?.status === "opened") {
-    return (
-      <div className="w-4 h-4 flex-shrink-0">
-        <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
-          <polygon points="2,8 8,14 14,2" stroke="#FF4F4F" strokeWidth="1.5" fill="none" />
-        </svg>
-      </div>
-    );
-  }
-  if (conv.lastMessage?.status === "screenshot") {
-    return (
-      <div className="w-4 h-4 flex-shrink-0">
-        <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
-          <rect x="2" y="2" width="12" height="12" rx="1" fill="#888" />
-        </svg>
-      </div>
-    );
-  }
-  return null;
-}
+export default function ConversationItem({ conversation, isActive, onClick }: Props) {
+  const { session, typing, onlineUsers } = useApp();
+  const me = session!;
 
-export default function ConversationItem({ conversation, isActive, onClick }: ConversationItemProps) {
-  const { state, getConversationName, getOtherParticipant, getUser } = useApp();
-  const me = state.currentUser;
-  const name = getConversationName(conversation);
-  const otherUser = getOtherParticipant(conversation);
+  const other = conversation.members.find((m) => m.id !== me.userId);
+  const name = conversation.isGroup
+    ? (conversation.name || conversation.members.filter((m) => m.id !== me.userId).map((m) => m.name.split(" ")[0]).join(", "))
+    : (other?.name ?? "Unknown");
+
   const lastMsg = conversation.lastMessage;
-  const isMe = lastMsg?.senderId === me?.id;
-  const isTyping = (conversation.typing?.length ?? 0) > 0;
+  const isMe = lastMsg?.senderId === me.userId;
+  const typingUsers = (typing[conversation.id] || []).filter((t) => t.userId !== me.userId);
+  const isTyping = typingUsers.length > 0;
+  const otherOnline = other ? onlineUsers.has(other.id) : false;
 
-  const timeStr = conversation.lastActivity
-    ? formatRelativeTime(conversation.lastActivity)
-    : "";
+  function msgPreview() {
+    if (!lastMsg) return <span className="text-white/30">Say hi!</span>;
+    const prefix = isMe ? "You: " : "";
+    if (lastMsg.type === "text") return <>{prefix}{lastMsg.content}</>;
+    if (lastMsg.type === "image") return <><ImgIcon className="inline w-3 h-3 mr-1" />{prefix}Photo</>;
+    if (lastMsg.type === "voice") return <><Mic className="inline w-3 h-3 mr-1" />{prefix}Voice Note</>;
+    if (lastMsg.type === "snap") {
+      return lastMsg.status === "delivered"
+        ? <span className="text-red-400">{prefix}Delivered</span>
+        : <span className="text-white/40">{prefix}Opened</span>;
+    }
+    return null;
+  }
 
-  const hasUnread = conversation.unread;
-
-  // For group, get first 3 participant avatars (excluding me)
-  const groupParticipants = conversation.isGroup
-    ? conversation.participantIds
-        .filter((id) => id !== me?.id)
-        .slice(0, 3)
-        .map((id) => getUser(id))
-        .filter(Boolean)
-    : [];
+  const timeStr = conversation.lastActivity ? formatRelTime(conversation.lastActivity) : "";
 
   return (
     <div
       onClick={onClick}
       className={cn(
-        "flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors hover:bg-accent/50 select-none",
-        isActive && "bg-accent"
+        "flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors select-none",
+        isActive
+          ? "bg-white/10"
+          : "hover:bg-white/5"
       )}
     >
       {/* Avatar */}
-      <div className="relative flex-shrink-0">
-        {conversation.isGroup ? (
-          <div className="w-12 h-12 rounded-full overflow-hidden relative bg-muted">
-            {groupParticipants.length > 0 && (
-              <div className="w-full h-full grid grid-cols-2 gap-0.5 p-0.5">
-                {groupParticipants.slice(0, 4).map((u, i) => (
-                  <Avatar key={i} user={u ?? undefined} size="xs" />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <Avatar user={otherUser} size="md" showOnline />
-        )}
-      </div>
+      {conversation.isGroup ? (
+        <div className="w-10 h-10 rounded-full bg-white/10 flex-shrink-0 relative grid grid-cols-2 gap-0 overflow-hidden">
+          {conversation.members.filter((m) => m.id !== me.userId).slice(0, 4).map((m, i) => (
+            <div key={i} className="w-full h-full flex items-center justify-center" style={{ backgroundColor: m.colorTheme + "33" }}>
+              <span className="text-[8px] font-bold" style={{ color: m.colorTheme }}>{m.name[0]}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="relative flex-shrink-0">
+          <Avatar user={other} size="md" />
+          {otherOnline && (
+            <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-400 rounded-full border-2 border-[#141414]" />
+          )}
+        </div>
+      )}
 
       {/* Content */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5">
-          <span className={cn("font-semibold text-sm truncate", hasUnread && "font-bold")}>
-            {name}
-          </span>
+          <span className="font-semibold text-sm text-white truncate">{name}</span>
           {conversation.streak > 0 && (
-            <span className="text-xs flex-shrink-0">
-              <span className="streak-fire">🔥</span>
-              <span className="text-muted-foreground font-medium ml-0.5">{conversation.streak}</span>
+            <span className="flex-shrink-0 text-xs flex items-center gap-0.5">
+              <span className="streak-glow">🔥</span>
+              <span className="text-orange-400 font-bold">{conversation.streak}</span>
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1 text-xs text-white/40 truncate">
           {isTyping ? (
             <span className="text-[#0EABF4] font-medium flex items-center gap-1">
-              <span className="inline-flex gap-0.5">
+              <span className="inline-flex gap-0.5 items-end">
                 <span className="w-1 h-1 bg-[#0EABF4] rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
                 <span className="w-1 h-1 bg-[#0EABF4] rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
                 <span className="w-1 h-1 bg-[#0EABF4] rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
               </span>
-              Typing...
+              {typingUsers[0].userName.split(" ")[0]} is typing
             </span>
           ) : (
-            <>
-              {lastMsg ? (
-                <span className="flex items-center gap-1 truncate">
-                  {hasUnread ? (
-                    <span className="text-foreground font-semibold">New {conversation.isGroup ? "Chat" : "Snap"}</span>
-                  ) : (
-                    getMessagePreview(lastMsg, isMe)
-                  )}
-                </span>
-              ) : (
-                <span>Say hi!</span>
-              )}
-              {timeStr && <span className="flex-shrink-0 text-muted-foreground/70"> · {timeStr}</span>}
-            </>
+            <span className="truncate">{msgPreview()}</span>
           )}
+          {timeStr && !isTyping && <span className="flex-shrink-0 ml-1">· {timeStr}</span>}
         </div>
       </div>
 
       {/* Status icon */}
-      <StatusIcon conv={conversation} hasUnread={hasUnread} />
+      {lastMsg?.status === "delivered" && lastMsg.senderId === me.userId && (
+        <svg viewBox="0 0 16 16" className="w-4 h-4 flex-shrink-0 fill-red-400">
+          <polygon points="2,8 8,14 14,2" />
+        </svg>
+      )}
     </div>
   );
 }

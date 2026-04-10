@@ -1,40 +1,66 @@
-import { useEffect, useRef, useState } from "react";
-import { cn, formatRelativeTime } from "@/lib/utils";
-import type { Conversation, Message } from "@/lib/store";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { cn } from "@/lib/utils";
+import type { ApiConversation, ApiMessage, ApiUser } from "@/lib/api";
 import Avatar from "./Avatar";
 import { useApp } from "@/lib/context";
 import {
   ArrowLeft,
   Camera,
-  Image as ImageIcon,
+  Image as ImgIcon,
   Mic,
-  MicOff,
   Phone,
   Send,
   Smile,
   Square,
   Video,
   X,
+  Play,
+  Pause,
 } from "lucide-react";
+import Picker from "@emoji-mart/react";
+import data from "@emoji-mart/data";
 
-interface ChatViewProps {
-  conversation: Conversation;
-  onBack?: () => void;
+function formatRelTime(ts: string): string {
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(diff / 3600000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m`;
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
 }
 
-interface VoiceRecorderState {
-  isRecording: boolean;
-  duration: number;
-  mediaRecorder: MediaRecorder | null;
-  chunks: Blob[];
+function base64ToUrl(base64: string): string {
+  // If it's already a data URL or HTTP URL, return as-is
+  if (base64.startsWith("data:") || base64.startsWith("http")) return base64;
+  // Try to detect audio format
+  return `data:audio/webm;base64,${base64}`;
 }
 
-function MessageBubble({ msg, isMe, senderName }: { msg: Message; isMe: boolean; senderName: string }) {
+function VoiceMessage({ msg, isMe }: { msg: ApiMessage; isMe: boolean }) {
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const animFrameRef = useRef<number | null>(null);
 
-  function togglePlay() {
+  useEffect(() => {
+    if (!msg.content || msg.content === "voice_message") return;
+    const url = base64ToUrl(msg.content);
+    audioRef.current = new Audio(url);
+    audioRef.current.onended = () => {
+      setPlaying(false);
+      setCurrentTime(0);
+    };
+    audioRef.current.ontimeupdate = () => {
+      setCurrentTime(audioRef.current?.currentTime ?? 0);
+    };
+    return () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
+  }, [msg.content]);
+
+  function toggle() {
     if (!audioRef.current) return;
     if (playing) {
       audioRef.current.pause();
@@ -45,31 +71,73 @@ function MessageBubble({ msg, isMe, senderName }: { msg: Message; isMe: boolean;
     }
   }
 
+  const duration = msg.audioDuration ?? 0;
+  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
+
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2.5 px-4 py-2.5 rounded-2xl min-w-[180px] max-w-[260px]",
+        isMe ? "bg-white text-black rounded-br-sm" : "bg-white/10 text-white rounded-bl-sm"
+      )}
+    >
+      <button
+        onClick={toggle}
+        className={cn(
+          "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0",
+          isMe ? "bg-black/10 hover:bg-black/20" : "bg-white/15 hover:bg-white/25"
+        )}
+      >
+        {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+      </button>
+
+      {/* Waveform */}
+      <div className="flex-1 flex items-center gap-0.5 h-6">
+        {Array.from({ length: 22 }).map((_, i) => {
+          const h = 3 + 14 * Math.abs(Math.sin(i * 0.75 + 0.5));
+          const filled = progress * 22 > i;
+          return (
+            <div
+              key={i}
+              className={cn(
+                "flex-none rounded-full audio-bar",
+                playing && "audio-bar",
+                isMe
+                  ? filled ? "bg-black" : "bg-black/25"
+                  : filled ? "bg-white" : "bg-white/25"
+              )}
+              style={{
+                width: "2.5px",
+                height: `${h}px`,
+                animation: playing ? `audioWave 0.8s ease-in-out infinite` : "none",
+                animationDelay: `${i * 35}ms`,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      <span className={cn("text-xs flex-shrink-0", isMe ? "text-black/50" : "text-white/50")}>
+        {duration > 0 ? `${duration}s` : playing ? `${Math.round(currentTime)}s` : ""}
+      </span>
+    </div>
+  );
+}
+
+function MessageBubble({ msg, isMe, senderName, senderColor }: { msg: ApiMessage; isMe: boolean; senderName: string; senderColor?: string }) {
   if (msg.type === "snap") {
     return (
-      <div className={cn("flex items-start gap-2", isMe ? "flex-row-reverse" : "")}>
+      <div className={cn("flex", isMe ? "justify-end" : "justify-start")}>
         <div
           className={cn(
-            "flex items-center gap-2 px-4 py-3 rounded-2xl border-l-4 max-w-[220px]",
-            isMe
-              ? "border-[#FF4F4F] bg-[#FF4F4F]/5 text-[#FF4F4F]"
-              : "border-[#FF4F4F] bg-[#FF4F4F]/5 text-[#FF4F4F]"
+            "flex items-center gap-2 px-4 py-2.5 rounded-2xl border-l-4",
+            "bg-red-500/10 border-red-400"
           )}
         >
           {msg.status === "delivered" ? (
-            <>
-              <svg viewBox="0 0 16 16" className="w-4 h-4 flex-shrink-0 fill-[#FF4F4F]">
-                <polygon points="2,8 8,14 14,2" />
-              </svg>
-              <span className="text-sm font-semibold">Delivered</span>
-            </>
+            <><svg viewBox="0 0 16 16" className="w-4 h-4 fill-red-400"><polygon points="2,8 8,14 14,2" /></svg><span className="text-sm font-semibold text-red-400">Delivered</span></>
           ) : (
-            <>
-              <svg viewBox="0 0 16 16" className="w-4 h-4 flex-shrink-0" fill="none">
-                <polygon points="2,8 8,14 14,2" stroke="#FF4F4F" strokeWidth="1.5" />
-              </svg>
-              <span className="text-sm font-semibold text-muted-foreground">Opened</span>
-            </>
+            <><svg viewBox="0 0 16 16" className="w-4 h-4" fill="none"><polygon points="2,8 8,14 14,2" stroke="#9ca3af" strokeWidth="1.5" /></svg><span className="text-sm font-semibold text-white/40">Opened</span></>
           )}
         </div>
       </div>
@@ -79,18 +147,11 @@ function MessageBubble({ msg, isMe, senderName }: { msg: Message; isMe: boolean;
   if (msg.type === "image") {
     return (
       <div className={cn("flex flex-col", isMe ? "items-end" : "items-start")}>
-        {!isMe && <span className="text-xs font-semibold text-muted-foreground ml-1 mb-1">{senderName}</span>}
-        <div className="rounded-2xl overflow-hidden max-w-[240px] shadow-sm">
-          <img
-            src={msg.content}
-            alt="shared"
-            className="w-full object-cover"
-            loading="lazy"
-          />
+        {!isMe && <span className="text-xs font-semibold mb-1 ml-1" style={{ color: senderColor || "#aaa" }}>{senderName}</span>}
+        <div className="rounded-2xl overflow-hidden max-w-[240px] shadow-md">
+          <img src={msg.content} alt="" className="w-full object-cover" loading="lazy" />
         </div>
-        <span className="text-[10px] text-muted-foreground mt-1 mx-1">
-          {formatRelativeTime(msg.timestamp)}
-        </span>
+        <span className="text-[10px] text-white/30 mt-1">{formatRelTime(msg.createdAt)}</span>
       </div>
     );
   }
@@ -98,122 +159,91 @@ function MessageBubble({ msg, isMe, senderName }: { msg: Message; isMe: boolean;
   if (msg.type === "voice") {
     return (
       <div className={cn("flex flex-col", isMe ? "items-end" : "items-start")}>
-        {!isMe && <span className="text-xs font-semibold text-muted-foreground ml-1 mb-1">{senderName}</span>}
-        <div
-          className={cn(
-            "flex items-center gap-3 px-4 py-2.5 rounded-full min-w-[160px] max-w-[240px]",
-            isMe ? "bg-[#0EABF4] text-white" : "bg-secondary text-foreground"
-          )}
-        >
-          <button
-            onClick={togglePlay}
-            className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
-              isMe ? "bg-white/20 hover:bg-white/30" : "bg-foreground/10 hover:bg-foreground/20"
-            )}
-          >
-            {playing ? (
-              <Square className="w-3.5 h-3.5" />
-            ) : (
-              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current ml-0.5">
-                <polygon points="3,2 14,8 3,14" />
-              </svg>
-            )}
-          </button>
-          <div className="flex-1 flex items-center gap-0.5 h-5">
-            {playing ? (
-              Array.from({ length: 20 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="audio-bar flex-1"
-                  style={{
-                    animationDelay: `${i * 40}ms`,
-                    color: isMe ? "white" : "currentColor",
-                    opacity: 0.6 + 0.4 * Math.sin(i * 0.8),
-                  }}
-                />
-              ))
-            ) : (
-              Array.from({ length: 20 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="flex-1 rounded-full"
-                  style={{
-                    height: `${4 + 12 * Math.abs(Math.sin(i * 0.8))}px`,
-                    background: isMe ? "rgba(255,255,255,0.5)" : "currentColor",
-                    opacity: 0.4,
-                  }}
-                />
-              ))
-            )}
-          </div>
-          <span className={cn("text-xs flex-shrink-0", isMe ? "text-white/80" : "text-muted-foreground")}>
-            {msg.duration ? `${msg.duration}s` : "0:12"}
-          </span>
-        </div>
-        <span className="text-[10px] text-muted-foreground mt-1 mx-1">
-          {formatRelativeTime(msg.timestamp)}
-        </span>
+        {!isMe && <span className="text-xs font-semibold mb-1 ml-1" style={{ color: senderColor || "#aaa" }}>{senderName}</span>}
+        <VoiceMessage msg={msg} isMe={isMe} />
+        <span className="text-[10px] text-white/30 mt-1">{formatRelTime(msg.createdAt)}</span>
       </div>
     );
   }
 
-  // text
   return (
     <div className={cn("flex flex-col", isMe ? "items-end" : "items-start")}>
-      {!isMe && <span className="text-xs font-semibold text-muted-foreground ml-1 mb-0.5">{senderName}</span>}
+      {!isMe && <span className="text-xs font-semibold mb-0.5 ml-1" style={{ color: senderColor || "#aaa" }}>{senderName}</span>}
       <div
         className={cn(
-          "px-4 py-2 rounded-2xl max-w-[75%] text-sm leading-snug",
+          "px-4 py-2 rounded-2xl max-w-[75%] text-sm leading-relaxed break-words",
           isMe
-            ? "bg-[#0EABF4] text-white rounded-br-sm"
-            : "bg-secondary text-foreground rounded-bl-sm"
+            ? "bg-white text-black rounded-br-sm"
+            : "bg-white/10 text-white rounded-bl-sm"
         )}
       >
         {msg.content}
       </div>
-      <span className="text-[10px] text-muted-foreground mt-1 mx-1">
-        {formatRelativeTime(msg.timestamp)}
-      </span>
+      <span className="text-[10px] text-white/30 mt-1">{formatRelTime(msg.createdAt)}</span>
     </div>
   );
 }
 
-export default function ChatView({ conversation, onBack }: ChatViewProps) {
-  const { state, sendMessage, getUser, getConversationName, getOtherParticipant, dispatch } =
-    useApp();
-  const me = state.currentUser!;
-  const messages = state.messages[conversation.id] ?? [];
-  const [text, setText] = useState("");
-  const [showImagePicker, setShowImagePicker] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [voice, setVoice] = useState<VoiceRecorderState>({
-    isRecording: false,
-    duration: 0,
-    mediaRecorder: null,
-    chunks: [],
-  });
-  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+interface Props {
+  conversation: ApiConversation;
+  onBack?: () => void;
+}
 
-  const name = getConversationName(conversation);
-  const otherUser = getOtherParticipant(conversation);
-  const participants = conversation.participantIds
-    .filter((id) => id !== me.id)
-    .map((id) => getUser(id));
+export default function ChatView({ conversation, onBack }: Props) {
+  const { session, messages, loadMessages, sendMessage, typing, startTyping, stopTyping, onlineUsers } = useApp();
+  const me = session!;
+  const convMessages = messages[conversation.id] ?? [];
+
+  const [text, setText] = useState("");
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [showImages, setShowImages] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordDuration, setRecordDuration] = useState(0);
+  const [isSending, setIsSending] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const other = conversation.members.find((m) => m.id !== me.userId);
+  const isOtherOnline = other ? onlineUsers.has(other.id) : false;
+
+  const convTyping = (typing[conversation.id] || []).filter((t) => t.userId !== me.userId);
+
+  const convName = conversation.isGroup
+    ? (conversation.name || conversation.members.filter((m) => m.id !== me.userId).map((m) => m.name.split(" ")[0]).join(", "))
+    : (other?.name ?? "Unknown");
+
+  useEffect(() => {
+    loadMessages(conversation.id);
+  }, [conversation.id]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, conversation.id]);
+  }, [convMessages.length, convTyping.length]);
 
-  useEffect(() => {
-    dispatch({ type: "MARK_READ", conversationId: conversation.id });
-  }, [conversation.id]);
+  function handleTextChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setText(e.target.value);
+    // Typing indicator
+    startTyping(conversation.id);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => stopTyping(conversation.id), 3000);
+  }
 
-  function handleSendText() {
-    if (!text.trim()) return;
-    sendMessage(conversation.id, "text", text.trim());
+  async function handleSendText() {
+    if (!text.trim() || isSending) return;
+    const content = text.trim();
     setText("");
+    stopTyping(conversation.id);
+    setIsSending(true);
+    try {
+      await sendMessage(conversation.id, "text", content);
+    } finally {
+      setIsSending(false);
+    }
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -223,120 +253,154 @@ export default function ChatView({ conversation, onBack }: ChatViewProps) {
     }
   }
 
-  function handleImageSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  function onEmojiSelect(emoji: { native: string }) {
+    setText((prev) => prev + emoji.native);
+    textInputRef.current?.focus();
+    setShowEmoji(false);
+  }
+
+  function handleImageFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (evt) => {
-      const dataUrl = evt.target?.result as string;
-      sendMessage(conversation.id, "image", dataUrl);
+    reader.onload = async (ev) => {
+      const data = ev.target?.result as string;
+      await sendMessage(conversation.id, "image", data);
     };
     reader.readAsDataURL(file);
     e.target.value = "";
+    setShowImages(false);
+  }
+
+  async function sendStockImage(url: string) {
+    setShowImages(false);
+    await sendMessage(conversation.id, "image", url);
   }
 
   async function startRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (e) => chunks.push(e.data);
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const duration = voice.duration;
-        sendMessage(conversation.id, "voice", "voice_message", duration);
-        setVoice((v) => ({ ...v, isRecording: false, duration: 0, chunks: [], mediaRecorder: null }));
+      audioChunksRef.current = [];
+      const mr = new MediaRecorder(stream);
+      mr.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
-      recorder.start();
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        if (blob.size < 100) { setIsRecording(false); setRecordDuration(0); return; }
+        // Convert to base64
+        const reader = new FileReader();
+        reader.onload = async (ev) => {
+          const dataUrl = ev.target?.result as string;
+          // Strip the data URL prefix to get just base64
+          const base64 = dataUrl.split(",")[1];
+          const dur = recordDuration;
+          setIsRecording(false);
+          setRecordDuration(0);
+          await sendMessage(conversation.id, "voice", base64, dur);
+        };
+        reader.readAsDataURL(blob);
+      };
+      mr.start(100);
+      mediaRecorderRef.current = mr;
+      setIsRecording(true);
+      setRecordDuration(0);
       let dur = 0;
-      voiceTimerRef.current = setInterval(() => {
+      recordTimerRef.current = setInterval(() => {
         dur++;
-        setVoice((v) => ({ ...v, duration: dur }));
+        setRecordDuration(dur);
       }, 1000);
-      setVoice({ isRecording: true, duration: 0, mediaRecorder: recorder, chunks });
     } catch {
-      alert("Microphone access is required to record voice messages.");
+      alert("Microphone permission is required for voice messages.");
     }
   }
 
   function stopRecording() {
-    if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
-    voice.mediaRecorder?.stop();
+    if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+    if (mediaRecorderRef.current?.state !== "inactive") {
+      mediaRecorderRef.current?.stop();
+    }
   }
 
   const stockImages = [
-    "https://images.unsplash.com/photo-1506748686214-e9df14d4d9d0?w=300&q=80",
-    "https://images.unsplash.com/photo-1518717758536-85ae29035b6d?w=300&q=80",
-    "https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=300&q=80",
     "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=300&q=80",
     "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=300&q=80",
     "https://images.unsplash.com/photo-1470596090810-0a5f02c8a1b2?w=300&q=80",
     "https://images.unsplash.com/photo-1516912481808-3406841bd33c?w=300&q=80",
+    "https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=300&q=80",
+    "https://images.unsplash.com/photo-1518717758536-85ae29035b6d?w=300&q=80",
+    "https://images.unsplash.com/photo-1506748686214-e9df14d4d9d0?w=300&q=80",
     "https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9?w=300&q=80",
   ];
 
   return (
-    <div className="flex flex-col h-full bg-background">
+    <div className="flex flex-col h-full bg-[#1a1a1a]">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 z-10">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8 bg-[#141414]">
         {onBack && (
-          <button onClick={onBack} className="text-foreground hover:text-primary transition-colors mr-1">
+          <button onClick={onBack} className="text-white/60 hover:text-white transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </button>
         )}
         <div className="flex -space-x-2">
-          {participants.slice(0, 3).map((u, i) => (
-            <Avatar key={i} user={u ?? undefined} size="sm" showOnline className="ring-2 ring-background" />
-          ))}
+          {conversation.isGroup
+            ? conversation.members.filter((m) => m.id !== me.userId).slice(0, 3).map((m, i) => (
+                <Avatar key={i} user={m} size="sm" className="ring-2 ring-[#141414]" />
+              ))
+            : <Avatar user={other} size="md" />
+          }
         </div>
         <div className="flex-1 min-w-0">
-          <h2 className="font-bold text-sm truncate">{name}</h2>
-          {conversation.typing && conversation.typing.length > 0 && (
-            <p className="text-xs text-[#0EABF4] font-medium">Typing...</p>
-          )}
-          {otherUser?.isOnline && !conversation.typing?.length && (
-            <p className="text-xs text-green-500 font-medium">Online</p>
-          )}
+          <h2 className="font-bold text-sm text-white truncate">{convName}</h2>
+          {convTyping.length > 0 ? (
+            <p className="text-xs text-[#0EABF4]">{convTyping[0].userName.split(" ")[0]} is typing...</p>
+          ) : isOtherOnline ? (
+            <p className="text-xs text-green-400">Online</p>
+          ) : null}
         </div>
         {conversation.streak > 0 && (
-          <span className="text-sm flex items-center gap-1">
-            <span className="streak-fire">🔥</span>
-            <span className="font-bold text-sm">{conversation.streak}</span>
+          <span className="flex items-center gap-1 text-sm">
+            <span className="streak-glow">🔥</span>
+            <span className="font-bold text-orange-400">{conversation.streak}</span>
           </span>
         )}
-        <button className="p-2 rounded-full hover:bg-accent transition-colors">
-          <Phone className="w-5 h-5" />
+        <button className="p-2 rounded-full hover:bg-white/8 text-white/60 hover:text-white transition-colors">
+          <Phone className="w-4.5 h-4.5" />
         </button>
-        <button className="p-2 rounded-full hover:bg-accent transition-colors">
-          <Video className="w-5 h-5" />
+        <button className="p-2 rounded-full hover:bg-white/8 text-white/60 hover:text-white transition-colors">
+          <Video className="w-4.5 h-4.5" />
         </button>
       </div>
 
-      {/* Participants row (for groups) */}
+      {/* Group member row */}
       {conversation.isGroup && (
-        <div className="flex items-center gap-4 px-4 py-2 border-b overflow-x-auto">
-          {participants.map((u, i) => (
-            <div key={i} className="flex flex-col items-center gap-1 flex-shrink-0">
-              <Avatar user={u ?? undefined} size="sm" showOnline />
-              <span className="text-[10px] text-muted-foreground max-w-[48px] truncate">
-                {u?.name?.split(" ")[0] ?? "?"}
-              </span>
+        <div className="flex items-center gap-3 px-4 py-2 border-b border-white/5 overflow-x-auto">
+          {conversation.members.filter((m) => m.id !== me.userId).map((m) => (
+            <div key={m.id} className="flex flex-col items-center gap-1 flex-shrink-0">
+              <div className="relative">
+                <Avatar user={m} size="sm" />
+                {onlineUsers.has(m.id) && (
+                  <div className="absolute bottom-0 right-0 w-2 h-2 bg-green-400 rounded-full border border-[#141414]" />
+                )}
+              </div>
+              <span className="text-[10px] text-white/40 max-w-12 truncate">{m.name.split(" ")[0]}</span>
             </div>
           ))}
         </div>
       )}
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        {messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-32 text-muted-foreground">
-            <Camera className="w-8 h-8 mb-2 opacity-30" />
-            <p className="text-sm">Say hi with a snap or message!</p>
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+        {convMessages.length === 0 && (
+          <div className="flex flex-col items-center justify-center h-32 text-white/20">
+            <Camera className="w-8 h-8 mb-2" />
+            <p className="text-sm">Send a snap or message!</p>
           </div>
         )}
-        {messages.map((msg) => {
-          const isMe = msg.senderId === me.id;
-          const sender = getUser(msg.senderId);
+        {convMessages.map((msg) => {
+          const isMe = msg.senderId === me.userId;
+          const sender = conversation.members.find((m) => m.id === msg.senderId);
           const senderName = sender?.name?.split(" ")[0] ?? "?";
           return (
             <MessageBubble
@@ -344,16 +408,17 @@ export default function ChatView({ conversation, onBack }: ChatViewProps) {
               msg={msg}
               isMe={isMe}
               senderName={senderName}
+              senderColor={sender?.colorTheme}
             />
           );
         })}
-        {conversation.typing && conversation.typing.length > 0 && (
-          <div className="flex items-start gap-2">
-            <div className="px-4 py-3 rounded-2xl rounded-bl-sm bg-secondary text-foreground">
-              <span className="inline-flex gap-1">
-                <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
-                <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
+        {convTyping.length > 0 && (
+          <div className="flex items-start">
+            <div className="px-4 py-3 rounded-2xl rounded-bl-sm bg-white/10">
+              <span className="inline-flex gap-1 items-end">
+                <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
+                <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
+                <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
               </span>
             </div>
           </div>
@@ -361,57 +426,71 @@ export default function ChatView({ conversation, onBack }: ChatViewProps) {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Image picker overlay */}
-      {showImagePicker && (
-        <div className="border-t bg-background p-3">
+      {/* Emoji picker */}
+      {showEmoji && (
+        <div className="border-t border-white/8 flex justify-center p-2 bg-[#1a1a1a]">
+          <Picker
+            data={data}
+            onEmojiSelect={onEmojiSelect}
+            theme="dark"
+            previewPosition="none"
+            skinTonePosition="none"
+            perLine={8}
+            maxFrequentRows={2}
+          />
+        </div>
+      )}
+
+      {/* Image picker */}
+      {showImages && (
+        <div className="border-t border-white/8 bg-[#1a1a1a] p-3">
           <div className="flex justify-between items-center mb-2">
-            <span className="text-xs font-semibold text-muted-foreground">Choose a photo</span>
-            <button onClick={() => setShowImagePicker(false)}>
-              <X className="w-4 h-4" />
-            </button>
+            <span className="text-xs font-semibold text-white/40">Choose a photo</span>
+            <button onClick={() => setShowImages(false)}><X className="w-4 h-4 text-white/40" /></button>
           </div>
           <div className="grid grid-cols-4 gap-2">
             {stockImages.map((url, i) => (
               <button
                 key={i}
-                onClick={() => {
-                  sendMessage(conversation.id, "image", url);
-                  setShowImagePicker(false);
-                }}
+                onClick={() => sendStockImage(url)}
                 className="aspect-square rounded-lg overflow-hidden hover:opacity-80 transition-opacity"
               >
-                <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                <img src={url} alt="" className="w-full h-full object-cover" />
               </button>
             ))}
             <button
-              onClick={() => { setShowImagePicker(false); fileInputRef.current?.click(); }}
-              className="aspect-square rounded-lg bg-secondary flex items-center justify-center hover:bg-accent transition-colors"
+              onClick={() => { setShowImages(false); fileRef.current?.click(); }}
+              className="aspect-square rounded-lg bg-white/8 flex items-center justify-center hover:bg-white/12 transition-colors"
             >
-              <ImageIcon className="w-5 h-5 text-muted-foreground" />
+              <ImgIcon className="w-5 h-5 text-white/40" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Input bar */}
-      <div className="px-3 py-3 border-t bg-background flex items-end gap-2">
+      {/* Input Bar */}
+      <div className="px-3 py-3 border-t border-white/8 bg-[#141414] flex items-center gap-2">
         <button
-          onClick={() => setShowImagePicker(!showImagePicker)}
-          className="p-2 rounded-full hover:bg-accent transition-colors flex-shrink-0"
+          onClick={() => { setShowImages(!showImages); setShowEmoji(false); }}
+          className="p-2 rounded-full hover:bg-white/8 transition-colors flex-shrink-0"
         >
-          <Camera className="w-6 h-6 text-[#FFFC00]" style={{ filter: "drop-shadow(0 0 2px rgba(0,0,0,0.3))" }} />
+          <Camera className="w-5.5 h-5.5 text-yellow-300" />
         </button>
 
-        <div className="flex-1 flex items-center bg-secondary rounded-full px-4 py-2.5 gap-2">
+        <div className="flex-1 flex items-center bg-white/8 rounded-full px-4 py-2.5 gap-2">
           <input
+            ref={textInputRef}
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={handleTextChange}
             onKeyDown={handleKeyDown}
             placeholder="Send a chat"
-            className="flex-1 bg-transparent outline-none text-sm text-foreground placeholder:text-muted-foreground min-w-0"
+            className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/30 min-w-0"
           />
-          <button className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors">
+          <button
+            onClick={() => { setShowEmoji(!showEmoji); setShowImages(false); }}
+            className="flex-shrink-0 text-white/30 hover:text-white/60 transition-colors"
+          >
             <Smile className="w-5 h-5" />
           </button>
         </div>
@@ -419,25 +498,24 @@ export default function ChatView({ conversation, onBack }: ChatViewProps) {
         {text.trim() ? (
           <button
             onClick={handleSendText}
-            className="p-2.5 rounded-full bg-[#0EABF4] text-white hover:bg-[#0EABF4]/90 transition-colors flex-shrink-0"
+            disabled={isSending}
+            className="p-2.5 rounded-full bg-white text-black hover:bg-white/90 transition-colors flex-shrink-0 disabled:opacity-50"
           >
             <Send className="w-4 h-4" />
           </button>
         ) : (
           <button
-            onMouseDown={startRecording}
-            onMouseUp={stopRecording}
-            onTouchStart={startRecording}
-            onTouchEnd={stopRecording}
+            onPointerDown={(e) => { e.preventDefault(); startRecording(); }}
+            onPointerUp={stopRecording}
             className={cn(
               "p-2.5 rounded-full transition-all flex-shrink-0",
-              voice.isRecording
+              isRecording
                 ? "bg-red-500 text-white record-pulse"
-                : "hover:bg-accent text-muted-foreground"
+                : "hover:bg-white/8 text-white/50"
             )}
           >
-            {voice.isRecording ? (
-              <span className="text-xs font-bold">{voice.duration}s</span>
+            {isRecording ? (
+              <span className="text-xs font-bold w-5 text-center block">{recordDuration}s</span>
             ) : (
               <Mic className="w-5 h-5" />
             )}
@@ -445,14 +523,7 @@ export default function ChatView({ conversation, onBack }: ChatViewProps) {
         )}
       </div>
 
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleImageSelect}
-      />
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleImageFile} />
     </div>
   );
 }

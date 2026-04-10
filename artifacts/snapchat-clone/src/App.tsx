@@ -3,21 +3,14 @@ import Onboarding from "@/pages/Onboarding";
 import MainLayout from "@/pages/MainLayout";
 
 function AppContent() {
-  const { state } = useApp();
-
-  if (!state.currentUser) {
-    return <Onboarding />;
-  }
-
-  return <MainLayout />;
+  const { session } = useApp();
+  return session ? <MainLayout /> : <Onboarding />;
 }
 
-function App() {
+export default function App() {
   return (
     <AppProvider>
       <AppContent />
     </AppProvider>
   );
 }
-
-export default App;
