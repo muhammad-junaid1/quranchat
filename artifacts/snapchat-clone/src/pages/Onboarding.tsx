@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useApp } from "@/lib/context";
+import AyatLogo from "@/components/AyatLogo";
 
 const PRESET_COLORS = [
   "#0EABF4", "#FF6B6B", "#4ECDC4", "#A855F7",
@@ -35,16 +36,15 @@ export default function Onboarding() {
       <div className="w-full max-w-sm">
         {/* Logo area */}
         <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-4 border border-white/10">
-            <span
-              className="text-3xl"
-              style={{ fontFamily: "'Amiri', serif", color: "white", lineHeight: 1 }}
-              dir="rtl"
-            >
-              آيات
-            </span>
-          </div>
+          <AyatLogo size={80} className="mb-4 drop-shadow-lg" />
           <h1 className="text-3xl font-black text-center text-white mb-1">Ayat</h1>
+          <p
+            className="text-xl text-amber-400/60 mb-1"
+            style={{ fontFamily: "'Amiri', serif" }}
+            dir="rtl"
+          >
+            آيات
+          </p>
           <p className="text-center text-white/40 text-sm">Share Quran verses with those you love.</p>
         </div>
 

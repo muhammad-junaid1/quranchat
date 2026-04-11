@@ -42,7 +42,7 @@ interface AppContextValue {
 
   loadConversations(): Promise<void>;
   loadMessages(conversationId: string): Promise<void>;
-  sendMessage(conversationId: string, type: string, content: string, duration?: number): Promise<void>;
+  sendMessage(conversationId: string, type: string, content: string, duration?: number, parentMessageId?: string): Promise<void>;
   retrySend(conversationId: string, localId: string): Promise<void>;
   createConversation(participantIds: string[], isGroup?: boolean, name?: string): Promise<ApiConversation>;
 
@@ -71,7 +71,7 @@ function saveSession(s: Session | null) {
 // Store pending messages for retry
 const pendingMessages = new Map<
   string,
-  { conversationId: string; type: string; content: string; duration?: number }
+  { conversationId: string; type: string; content: string; duration?: number; parentMessageId?: string }
 >();
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -180,6 +180,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return next;
         });
       }),
+
+      snapWS.on("reaction:update", (data) => {
+        const { messageId, conversationId, reactions } = data as { messageId: string; conversationId: string; reactions: ApiMessage["reactions"] };
+        setMessages((prev) => {
+          const msgs = prev[conversationId as string];
+          if (!msgs) return prev;
+          return {
+            ...prev,
+            [conversationId as string]: msgs.map((m) =>
+              m.id === messageId ? { ...m, reactions: reactions as ApiMessage["reactions"] } : m
+            ),
+          };
+        });
+      }),
     ];
 
     return () => {
@@ -245,7 +259,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
 
   // Optimistic send — adds message locally first
-  async function sendMessage(conversationId: string, type: string, content: string, duration?: number) {
+  async function sendMessage(conversationId: string, type: string, content: string, duration?: number, parentMessageId?: string) {
     if (!session || !currentUser) return;
 
     const localId = `local-${Date.now()}-${Math.random()}`;
@@ -259,6 +273,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       content,
       audioDuration: duration ?? null,
       status: "delivered",
+      parentMessageId: parentMessageId ?? null,
       createdAt: now,
       sender: currentUser,
       _localStatus: "sending",
@@ -266,7 +281,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     // Store for potential retry
-    pendingMessages.set(localId, { conversationId, type, content, duration });
+    pendingMessages.set(localId, { conversationId, type, content, duration, parentMessageId });
 
     // Add to state immediately
     setMessages((prev) => ({
@@ -284,7 +299,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
 
     try {
-      const real = await api.messages.send(conversationId, session.userId, type, content, duration);
+      const real = await api.messages.send(conversationId, session.userId, type, content, duration, parentMessageId);
       // Replace optimistic with real
       setMessages((prev) => ({
         ...prev,
@@ -322,7 +337,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         session.userId,
         pending.type,
         pending.content,
-        pending.duration
+        pending.duration,
+        pending.parentMessageId
       );
       setMessages((prev) => ({
         ...prev,

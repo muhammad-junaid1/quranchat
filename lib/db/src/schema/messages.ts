@@ -11,6 +11,7 @@ export const messagesTable = pgTable("messages", {
   content: text("content").notNull().default(""),
   audioDuration: integer("audio_duration"), // in seconds for voice messages
   status: text("status").notNull().default("delivered"), // delivered | opened | screenshot
+  parentMessageId: uuid("parent_message_id"), // for replies
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

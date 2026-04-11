@@ -119,3 +119,7 @@ em-emoji-picker {
   --rgb-color: 0, 0, 0;
   --shadow: 0 4px 24px rgba(0,0,0,0.15);
 }
+
+/* Hide scrollbar but keep scrolling */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }

@@ -26,7 +26,7 @@ router.get("/conversations/:id/messages", async (req, res): Promise<void> => {
 // Send a message
 router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
   const convId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const { senderId, type, content, audioDuration } = req.body;
+  const { senderId, type, content, audioDuration, parentMessageId } = req.body;
 
   if (!senderId || content == null) {
     res.status(400).json({ error: "senderId and content are required" });
@@ -58,6 +58,7 @@ router.post("/conversations/:id/messages", async (req, res): Promise<void> => {
       content: content || "",
       audioDuration: audioDuration || null,
       status: "delivered",
+      parentMessageId: parentMessageId || null,
     })
     .returning();
 
