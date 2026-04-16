@@ -258,7 +258,7 @@ export default function ChatView({ conversation, onBack }: Props) {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const other = conversation.members.find((m) => m.id !== me.userId);
@@ -270,6 +270,17 @@ export default function ChatView({ conversation, onBack }: Props) {
 
   useEffect(() => { loadMessages(conversation.id); }, [conversation.id]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [convMessages.length, convTyping.length]);
+
+  // Auto-resize textarea: 1 line → up to 4 lines, then fixed + scroll
+  useEffect(() => {
+    const el = textInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const lineHeight = 20;
+    const maxHeight = lineHeight * 4 + 8;
+    el.style.height = Math.min(el.scrollHeight, maxHeight) + "px";
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [text]);
 
   function getReactions(msgId: string): ApiReaction[] {
     return localReactions[msgId] ?? (convMessages.find((m) => m.id === msgId)?.reactions ?? []);
@@ -295,7 +306,7 @@ export default function ChatView({ conversation, onBack }: Props) {
     if (e.key === "Escape") setReplyTo(null);
   }
 
-  function handleTextChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleTextChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setText(e.target.value);
     startTyping(conversation.id);
     if (typingTimer.current) clearTimeout(typingTimer.current);
@@ -458,15 +469,22 @@ export default function ChatView({ conversation, onBack }: Props) {
       )}
 
       {/* Input bar */}
-      <div className="px-3 py-3 border-t border-white/8 bg-[#141414] flex items-center gap-2">
-        <button onClick={() => setQuranOpen(getLastPosition())} className="p-2 rounded-full hover:bg-white/8 transition-colors flex-shrink-0">
+      <div className="px-3 py-3 border-t border-white/8 bg-[#141414] flex items-end gap-2">
+        <button onClick={() => setQuranOpen(getLastPosition())} className="p-2 rounded-full hover:bg-white/8 transition-colors flex-shrink-0 mb-0.5">
           <BookOpen className="w-5 h-5 text-emerald-400/70 hover:text-emerald-400" />
         </button>
-        <div className="flex-1 flex items-center bg-white/8 rounded-full px-4 py-2.5 gap-2">
-          <input ref={textInputRef} type="text" value={text} onChange={handleTextChange} onKeyDown={handleKeyDown}
+        <div className="flex-1 flex items-end bg-white/8 rounded-2xl px-4 py-2.5 gap-2">
+          <textarea
+            ref={textInputRef}
+            value={text}
+            onChange={handleTextChange}
+            onKeyDown={handleKeyDown}
             placeholder={replyTo ? "Reply..." : "Message..."}
-            className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/30 min-w-0" />
-          <button onClick={() => { setShowEmoji(!showEmoji); setShowImages(false); }} className="text-white/25 hover:text-white/60">
+            rows={1}
+            className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/30 min-w-0 resize-none leading-5 overflow-hidden"
+            style={{ height: "20px" }}
+          />
+          <button onClick={() => { setShowEmoji(!showEmoji); setShowImages(false); }} className="text-white/25 hover:text-white/60 flex-shrink-0 mb-0.5">
             <Smile className="w-4.5 h-4.5" />
           </button>
         </div>

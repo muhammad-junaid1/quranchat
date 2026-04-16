@@ -42,11 +42,9 @@ function favKey(s: number, a: number) { return `${s}:${a}`; }
 
 // ── Tafsir sources ────────────────────────────────────────
 const TAFSIR_SOURCES = [
-  { id: 93,  name: "Ibn Kathir", lang: "English" },
-  { id: 131, name: "Clear Quran (Khattab)", lang: "English" },
-  { id: 17,  name: "Maarif ul Quran", lang: "English" },
-  { id: 169, name: "Ibn Kathir", lang: "Arabic" },
-  { id: 168, name: "Al-Jalalayn", lang: "Arabic" },
+  { id: 93,  name: "Ibn Kathir" },
+  { id: 131, name: "Clear Quran (Khattab)" },
+  { id: 17,  name: "Maarif ul Quran" },
 ];
 
 async function fetchTafsirText(surah: number, ayah: number, sourceId: number): Promise<string> {
