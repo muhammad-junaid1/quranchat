@@ -120,6 +120,27 @@ em-emoji-picker {
   --shadow: 0 4px 24px rgba(0,0,0,0.15);
 }
 
+/* Rich reflection content */
+.prose-sm blockquote {
+  border-left: 2px solid rgba(255,255,255,0.15);
+  padding-left: 0.75rem;
+  color: rgba(255,255,255,0.5);
+  font-style: italic;
+  margin: 0.25rem 0;
+}
+.prose-sm strong { color: rgba(255,255,255,0.9); font-weight: 700; }
+.prose-sm em { font-style: italic; color: rgba(255,255,255,0.75); }
+.prose-sm u { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Rich editor content editable */
+[contenteditable] blockquote {
+  border-left: 2px solid rgba(255,255,255,0.2);
+  padding-left: 0.75rem;
+  color: rgba(255,255,255,0.5);
+  font-style: italic;
+  margin: 4px 0;
+}
+
 /* Hide scrollbar but keep scrolling */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }

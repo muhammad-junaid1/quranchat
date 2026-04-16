@@ -10,9 +10,11 @@ import type { ApiConversation } from "@/lib/api";
 import {
   X, ChevronLeft, ChevronRight, Search, Share2, BookOpen,
   Loader2, Pencil, Heart, Globe, Lock, CheckCheck,
+  MessageSquare, BookMarked, Bold, Italic, Underline,
+  Quote, ImagePlus, ChevronDown, ChevronUp,
 } from "lucide-react";
 
-// ---- Progress helpers (localStorage) ----
+// ── Progress ──────────────────────────────────────────────
 const PROGRESS_KEY = "ayat_quran_progress";
 function getVisited(): Set<number> {
   try { return new Set(JSON.parse(localStorage.getItem(PROGRESS_KEY) || "[]")); } catch { return new Set(); }
@@ -22,9 +24,127 @@ function markVisited(n: number) {
   localStorage.setItem(PROGRESS_KEY, JSON.stringify([...v]));
 }
 
-// ---- Favorites helpers ----
-function favKey(surah: number, ayah: number) { return `${surah}:${ayah}`; }
+function favKey(s: number, a: number) { return `${s}:${a}`; }
 
+// ── Inline verse-number badge (mushaf style) ──────────────
+function AyahBadge({ n }: { n: number }) {
+  return (
+    <span
+      dir="ltr"
+      className="inline-flex items-center justify-center w-[1.6rem] h-[1.6rem] rounded-full border border-amber-400/40 text-amber-400/70 text-[0.62rem] font-bold mx-2 align-middle select-none flex-shrink-0"
+      style={{ fontFamily: "'Amiri', serif", verticalAlign: "middle" }}
+    >
+      {n}
+    </span>
+  );
+}
+
+// ── Rich-text editor ──────────────────────────────────────
+function RichEditor({
+  html, onChange, placeholder,
+}: { html: string; onChange: (v: string) => void; placeholder?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  function exec(cmd: string, val?: string) {
+    ref.current?.focus();
+    document.execCommand(cmd, false, val ?? undefined);
+    if (ref.current) onChange(ref.current.innerHTML);
+  }
+
+  // Keep external html in sync only when empty (first mount)
+  useEffect(() => {
+    if (ref.current && ref.current.innerHTML === "" && html) {
+      ref.current.innerHTML = html;
+    }
+  }, []);
+
+  return (
+    <div className="rounded-xl border border-white/10 overflow-hidden bg-white/5 focus-within:border-white/25 transition-colors">
+      {/* Toolbar */}
+      <div className="flex items-center gap-0.5 px-2 py-1.5 border-b border-white/8">
+        {[
+          { icon: <Bold className="w-3.5 h-3.5" />, cmd: "bold", title: "Bold" },
+          { icon: <Italic className="w-3.5 h-3.5" />, cmd: "italic", title: "Italic" },
+          { icon: <Underline className="w-3.5 h-3.5" />, cmd: "underline", title: "Underline" },
+          { icon: <Quote className="w-3.5 h-3.5" />, cmd: "formatBlock", title: "Quote", val: "blockquote" },
+        ].map((t) => (
+          <button
+            key={t.cmd}
+            type="button"
+            onMouseDown={(e) => { e.preventDefault(); exec(t.cmd, (t as { val?: string }).val); }}
+            title={t.title}
+            className="p-1.5 rounded text-white/40 hover:text-white hover:bg-white/8 transition-colors"
+          >
+            {t.icon}
+          </button>
+        ))}
+      </div>
+      {/* Editable area */}
+      <div
+        ref={ref}
+        contentEditable
+        suppressContentEditableWarning
+        onInput={() => { if (ref.current) onChange(ref.current.innerHTML); }}
+        className="min-h-[120px] max-h-64 overflow-y-auto px-3 py-3 text-sm text-white leading-relaxed outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-white/25"
+        data-placeholder={placeholder || "Write your reflection…"}
+        style={{ wordBreak: "break-word" }}
+      />
+    </div>
+  );
+}
+
+// ── Reflection card with "Read more" ──────────────────────
+function ReflectionCard({
+  r,
+}: { r: { reflection: ApiReflection; user: ApiReflection["user"] } }) {
+  const [expanded, setExpanded] = useState(false);
+  const LIMIT = 180;
+  const text = r.reflection.text;
+  const isHtml = /<[a-z][\s\S]*>/i.test(text);
+  const plainLen = isHtml ? text.replace(/<[^>]+>/g, "").length : text.length;
+  const needsTrunc = plainLen > LIMIT && !expanded;
+
+  return (
+    <div className="flex gap-3">
+      <div
+        className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
+        style={{ backgroundColor: r.user?.colorTheme || "#555" }}
+      >
+        {(r.user?.name || "?")[0]}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1">
+          <p className="text-xs font-bold text-white/70">{r.user?.name}</p>
+          {r.reflection.isPublic && <Globe className="w-2.5 h-2.5 text-white/25" />}
+        </div>
+        {isHtml ? (
+          <div
+            className={cn("prose-sm text-white/75 leading-relaxed", needsTrunc && "line-clamp-4")}
+            style={{ fontSize: "0.82rem" }}
+            dangerouslySetInnerHTML={{ __html: expanded ? text : text }}
+          />
+        ) : (
+          <p className={cn("text-white/75 leading-relaxed text-sm", needsTrunc && "line-clamp-4")}>
+            {text}
+          </p>
+        )}
+        {plainLen > LIMIT && (
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1 flex items-center gap-1 text-[11px] text-emerald-400/70 hover:text-emerald-400 transition-colors"
+          >
+            {expanded ? <><ChevronUp className="w-3 h-3" /> Show less</> : <><ChevronDown className="w-3 h-3" /> Read more</>}
+          </button>
+        )}
+        <p className="text-[10px] text-white/20 mt-1">
+          {new Date(r.reflection.createdAt).toLocaleDateString()}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────
 interface Props {
   onClose: () => void;
   conversations: ApiConversation[];
@@ -32,7 +152,9 @@ interface Props {
   initialAyah?: number;
 }
 
-export default function QuranReader({ onClose, conversations, initialSurah = 1, initialAyah }: Props) {
+export default function QuranReader({
+  onClose, conversations, initialSurah = 1, initialAyah,
+}: Props) {
   const { session, sendMessage } = useApp();
   const [surahs, setSurahs] = useState<Surah[]>([]);
   const [currentSurahNum, setCurrentSurahNum] = useState(initialSurah);
@@ -42,33 +164,42 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
   const [surahSearch, setSurahSearch] = useState("");
   const [showTranslation, setShowTranslation] = useState(true);
 
-  // Multi-share state
-  const [shareVerse, setShareVerse] = useState<{ surah: number; ayah: number } | null>(null);
-  const [selectedConvIds, setSelectedConvIds] = useState<Set<string>>(new Set());
-  const [sharing, setSharing] = useState(false);
-  const [shareSuccess, setShareSuccess] = useState(false);
-
-  // Reflect state
-  const [reflectVerse, setReflectVerse] = useState<{ surah: number; ayah: number } | null>(null);
-  const [reflectText, setReflectText] = useState("");
-  const [reflectPublic, setReflectPublic] = useState(false);
-  const [reflectSaving, setReflectSaving] = useState(false);
-  const [reflections, setReflections] = useState<{ reflection: ApiReflection; user: ApiReflection["user"] }[]>([]);
-  const [reflectDone, setReflectDone] = useState(false);
-
   // Favorites
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [favList, setFavList] = useState<ApiFavorite[]>([]);
   const [showFavorites, setShowFavorites] = useState(false);
 
+  // Multi-share
+  const [shareVerse, setShareVerse] = useState<{ surah: number; ayah: number } | null>(null);
+  const [selectedConvIds, setSelectedConvIds] = useState<Set<string>>(new Set());
+  const [sharing, setSharing] = useState(false);
+  const [shareSuccess, setShareSuccess] = useState(false);
+
+  // Story
+  const [storyVerse, setStoryVerse] = useState<{ surah: number; ayah: number } | null>(null);
+  const [storyPosting, setStoryPosting] = useState(false);
+  const [storySuccess, setStorySuccess] = useState(false);
+
+  // Reflection write
+  const [reflectVerse, setReflectVerse] = useState<{ surah: number; ayah: number } | null>(null);
+  const [reflectHtml, setReflectHtml] = useState("");
+  const [reflectPublic, setReflectPublic] = useState(false);
+  const [reflectSaving, setReflectSaving] = useState(false);
+  const [reflectDone, setReflectDone] = useState(false);
+
+  // Reflections drawer (right side)
+  const [drawerVerse, setDrawerVerse] = useState<{ surah: number; ayah: number } | null>(null);
+  const [drawerReflections, setDrawerReflections] = useState<{ reflection: ApiReflection; user: ApiReflection["user"] }[]>([]);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerWriteHtml, setDrawerWriteHtml] = useState("");
+  const [drawerWritePublic, setDrawerWritePublic] = useState(false);
+  const [drawerWriteSaving, setDrawerWriteSaving] = useState(false);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const [visited] = useState(() => getVisited());
-  const progress = Math.round((visited.size / 114) * 100);
 
-  // Load surah list
   useEffect(() => { getSurahList().then(setSurahs).catch(() => {}); }, []);
 
-  // Load favorites
   useEffect(() => {
     if (!session) return;
     api.favorites.list(session.userId).then((favs) => {
@@ -77,7 +208,6 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
     }).catch(() => {});
   }, [session?.userId]);
 
-  // Load surah
   useEffect(() => {
     setLoading(true); setSurahData(null);
     getSurah(currentSurahNum).then((data) => {
@@ -85,242 +215,373 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
       setLoading(false);
       markVisited(currentSurahNum);
       visited.add(currentSurahNum);
-      if (initialAyah && containerRef.current) {
+      if (initialAyah) {
         setTimeout(() => {
           document.getElementById(`ayah-${initialAyah}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, 150);
+        }, 200);
       } else {
         containerRef.current?.scrollTo({ top: 0 });
       }
     }).catch(() => setLoading(false));
   }, [currentSurahNum]);
 
-  // Toggle favorite
+  // ── Favorites ────────────────────────────────────────────
   async function toggleFavorite(surahNum: number, ayahNum: number) {
     if (!session || !surahData) return;
     const key = favKey(surahNum, ayahNum);
-    const isFav = favorites.has(key);
-    if (isFav) {
-      setFavorites((prev) => { const n = new Set(prev); n.delete(key); return n; });
-      setFavList((prev) => prev.filter((f) => !(f.surahNum === surahNum && f.ayahNum === ayahNum)));
+    if (favorites.has(key)) {
+      setFavorites((p) => { const n = new Set(p); n.delete(key); return n; });
+      setFavList((p) => p.filter((f) => !(f.surahNum === surahNum && f.ayahNum === ayahNum)));
       await api.favorites.remove(session.userId, surahNum, ayahNum).catch(() => {});
     } else {
-      const arabicAyah = surahData.arabic.find((a) => a.numberInSurah === ayahNum);
-      const transAyah = surahData.translation.find((a) => a.numberInSurah === ayahNum);
-      setFavorites((prev) => new Set([...prev, key]));
+      const arab = surahData.arabic.find((a) => a.numberInSurah === ayahNum);
+      const trans = surahData.translation.find((a) => a.numberInSurah === ayahNum);
+      setFavorites((p) => new Set([...p, key]));
       const fav = await api.favorites.add({
-        userId: session.userId,
-        surahNum, ayahNum,
+        userId: session.userId, surahNum, ayahNum,
         surahNameEn: surahData.surah.englishName,
         surahNameAr: surahData.surah.name,
-        arabic: arabicAyah?.text || "",
-        translation: transAyah?.text || "",
+        arabic: arab?.text || "",
+        translation: trans?.text || "",
       }).catch(() => null);
-      if (fav) setFavList((prev) => [fav, ...prev]);
+      if (fav) setFavList((p) => [fav, ...p]);
     }
   }
 
-  // Share verse to selected conversations
+  // ── Multi-share ──────────────────────────────────────────
   async function doShare() {
     if (!shareVerse || !surahData || !session || selectedConvIds.size === 0) return;
     setSharing(true);
-    const arabicAyah = surahData.arabic.find((a) => a.numberInSurah === shareVerse.ayah);
-    const transAyah = surahData.translation.find((a) => a.numberInSurah === shareVerse.ayah);
+    const arab = surahData.arabic.find((a) => a.numberInSurah === shareVerse.ayah);
+    const trans = surahData.translation.find((a) => a.numberInSurah === shareVerse.ayah);
     const verse: VerseShare = {
-      surah: shareVerse.surah,
-      ayah: shareVerse.ayah,
-      surahNameAr: surahData.surah.name,
-      surahNameEn: surahData.surah.englishName,
-      arabic: arabicAyah?.text || "",
-      translation: transAyah?.text || "",
+      surah: shareVerse.surah, ayah: shareVerse.ayah,
+      surahNameAr: surahData.surah.name, surahNameEn: surahData.surah.englishName,
+      arabic: arab?.text || "", translation: trans?.text || "",
     };
-    const content = JSON.stringify(verse);
-    await Promise.all([...selectedConvIds].map((id) => sendMessage(id, "verse", content).catch(() => {})));
+    await Promise.all([...selectedConvIds].map((id) => sendMessage(id, "verse", JSON.stringify(verse)).catch(() => {})));
     setShareSuccess(true);
-    setTimeout(() => { setShareVerse(null); setSelectedConvIds(new Set()); setSharing(false); setShareSuccess(false); }, 1500);
+    setTimeout(() => { setShareVerse(null); setSelectedConvIds(new Set()); setSharing(false); setShareSuccess(false); }, 1400);
   }
 
-  // Load reflections for verse
-  async function openReflect(surahNum: number, ayahNum: number) {
-    setReflectVerse({ surah: surahNum, ayah: ayahNum });
-    setReflectText(""); setReflectPublic(false); setReflectDone(false);
-    if (!session) return;
-    const rows = await api.reflections.list(session.userId, surahNum, ayahNum).catch(() => []);
-    setReflections(rows);
+  // ── Add to story ─────────────────────────────────────────
+  async function postStory(surahNum: number, ayahNum: number) {
+    if (!session || !surahData) return;
+    setStoryVerse({ surah: surahNum, ayah: ayahNum });
+    setStoryPosting(true);
+    const arab = surahData.arabic.find((a) => a.numberInSurah === ayahNum);
+    const trans = surahData.translation.find((a) => a.numberInSurah === ayahNum);
+    const verse: VerseShare = {
+      surah: surahNum, ayah: ayahNum,
+      surahNameAr: surahData.surah.name, surahNameEn: surahData.surah.englishName,
+      arabic: arab?.text || "", translation: trans?.text || "",
+    };
+    await api.stories.create(session.userId, JSON.stringify(verse)).catch(() => {});
+    setStoryPosting(false);
+    setStorySuccess(true);
+    setTimeout(() => { setStoryVerse(null); setStorySuccess(false); }, 1800);
   }
 
+  // ── Write reflection (modal) ──────────────────────────────
   async function saveReflection() {
-    if (!session || !reflectVerse || !reflectText.trim()) return;
+    if (!session || !reflectVerse || !reflectHtml.replace(/<[^>]+>/g, "").trim()) return;
     setReflectSaving(true);
     await api.reflections.create({
       userId: session.userId,
-      surahNum: reflectVerse.surah,
-      ayahNum: reflectVerse.ayah,
-      text: reflectText.trim(),
+      surahNum: reflectVerse.surah, ayahNum: reflectVerse.ayah,
+      text: reflectHtml,
       isPublic: reflectPublic,
     }).catch(() => {});
     setReflectSaving(false);
     setReflectDone(true);
-    setReflectText("");
-    // Refresh
-    const rows = await api.reflections.list(session.userId, reflectVerse.surah, reflectVerse.ayah).catch(() => []);
-    setReflections(rows);
+    setReflectHtml("");
+    // If drawer is open for same verse, refresh
+    if (drawerVerse?.surah === reflectVerse.surah && drawerVerse?.ayah === reflectVerse.ayah) {
+      loadDrawerReflections(reflectVerse.surah, reflectVerse.ayah);
+    }
+    setTimeout(() => { setReflectVerse(null); setReflectDone(false); }, 800);
   }
 
+  // ── Reflections drawer ───────────────────────────────────
+  async function loadDrawerReflections(surah: number, ayah: number) {
+    if (!session) return;
+    setDrawerLoading(true);
+    const rows = await api.reflections.list(session.userId, surah, ayah).catch(() => []);
+    setDrawerReflections(rows);
+    setDrawerLoading(false);
+  }
+
+  function openDrawer(surah: number, ayah: number) {
+    setDrawerVerse({ surah, ayah });
+    setDrawerWriteHtml(""); setDrawerWritePublic(false);
+    loadDrawerReflections(surah, ayah);
+  }
+
+  async function saveDrawerReflection() {
+    if (!session || !drawerVerse || !drawerWriteHtml.replace(/<[^>]+>/g, "").trim()) return;
+    setDrawerWriteSaving(true);
+    await api.reflections.create({
+      userId: session.userId,
+      surahNum: drawerVerse.surah, ayahNum: drawerVerse.ayah,
+      text: drawerWriteHtml, isPublic: drawerWritePublic,
+    }).catch(() => {});
+    setDrawerWriteSaving(false);
+    setDrawerWriteHtml("");
+    loadDrawerReflections(drawerVerse.surah, drawerVerse.ayah);
+  }
+
+  // ── Surah filter ──────────────────────────────────────────
   const filteredSurahs = surahs.filter((s) => {
     const q = surahSearch.toLowerCase();
     return !q || s.englishName.toLowerCase().includes(q) || s.name.includes(q) || String(s.number).includes(q);
   });
 
-  // Bismillah is shown as header for all surahs except 1 (where it's ayah 1) and 9 (Al-Tawba)
   const showBismillahHeader = currentSurahNum !== 1 && currentSurahNum !== 9;
   const bismillah = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
-
-  // For surah 1, all 7 verses are shown (verse 1 = bismillah)
-  // For other surahs, all verses shown without the bismillah header repeated
   const ayahsToShow = surahData?.arabic || [];
+
+  // ── Drawer open? push content left on wide screens ────────
+  const drawerOpen = drawerVerse !== null;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0d0d0d] flex flex-col">
-      {/* Top bar */}
-      <div className="flex-shrink-0 flex items-center gap-2 px-4 py-3 border-b border-white/8 bg-[#0d0d0d]">
-        <button onClick={onClose} className="p-1.5 rounded-full hover:bg-white/8 text-white/50 hover:text-white transition-colors">
+
+      {/* ── TOP BAR ────────────────────────────────────────── */}
+      <div className="flex-shrink-0 flex items-center gap-2 px-3 py-2.5 border-b border-white/8 bg-[#0d0d0d]">
+        <button onClick={onClose} className="p-1.5 rounded-full hover:bg-white/8 text-white/40 hover:text-white transition-colors">
           <X className="w-5 h-5" />
         </button>
-        {/* Surah selector */}
-        <button onClick={() => setShowSurahList(true)} className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/6 hover:bg-white/10 transition-colors text-left">
+        <button onClick={() => setShowSurahList(true)} className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/6 hover:bg-white/10 transition-colors">
           <BookOpen className="w-3.5 h-3.5 text-white/40 flex-shrink-0" />
           <span className="font-semibold text-sm text-white truncate">
             {surahData?.surah.englishName ?? `Surah ${currentSurahNum}`}
           </span>
-          <span className="text-white/25 text-xs flex-shrink-0">({currentSurahNum}/114)</span>
+          <span className="text-white/25 text-[11px]">({currentSurahNum}/114)</span>
         </button>
-        {/* Translation toggle */}
         <button
           onClick={() => setShowTranslation((v) => !v)}
-          className={cn("text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors", showTranslation ? "bg-white/12 text-white" : "text-white/30")}
+          className={cn("text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors", showTranslation ? "bg-white/12 text-white" : "text-white/25")}
         >EN</button>
-        {/* Favorites */}
-        <button onClick={() => setShowFavorites(true)} className="p-1.5 rounded-full hover:bg-white/8 text-white/40 hover:text-amber-400 transition-colors">
-          <Heart className="w-4 h-4" />
+        {/* Favourites text button */}
+        <button
+          onClick={() => setShowFavorites(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-amber-400/70 hover:text-amber-400 hover:bg-amber-400/8 transition-colors text-xs font-bold whitespace-nowrap"
+        >
+          <Heart className="w-3.5 h-3.5" /> Favourites
         </button>
       </div>
 
-      {/* Progress bar */}
+      {/* ── PROGRESS ─────────────────────────────────────────── */}
       <div className="flex-shrink-0 h-0.5 bg-white/5">
-        <div className="h-full bg-amber-500/60 transition-all duration-500" style={{ width: `${Math.max((currentSurahNum / 114) * 100, 1)}%` }} />
+        <div className="h-full bg-emerald-500/50 transition-all duration-500" style={{ width: `${Math.max((currentSurahNum / 114) * 100, 1)}%` }} />
       </div>
 
-      {/* Surah name header */}
-      {surahData && (
-        <div className="flex-shrink-0 flex flex-col items-center pt-5 pb-4 border-b border-white/5 px-4">
-          <p className="text-white/30 text-xs font-medium uppercase tracking-widest mb-1">
-            {surahData.surah.revelationType} · {surahData.surah.numberOfAyahs} verses
-          </p>
-          <p className="font-bold text-base text-white">{surahData.surah.englishName}</p>
-          <p className="text-white/40 text-xs">{surahData.surah.englishNameTranslation}</p>
-          <p className="mt-3 text-xl text-white/50" dir="rtl" style={{ fontFamily: "'Amiri', serif" }}>
-            {surahData.surah.name}
-          </p>
-          {showBismillahHeader && (
-            <p className="mt-3 text-center" dir="rtl" style={{ fontFamily: "'Amiri Quran', 'Amiri', serif", fontSize: "1.4rem", color: "rgba(255,255,255,0.55)", lineHeight: 2.2 }}>
-              {bismillah}
-            </p>
+      {/* ── MAIN CONTENT AREA (with optional drawer) ─────────── */}
+      <div className="flex-1 flex overflow-hidden">
+
+        {/* ── VERSE SCROLL AREA ────────────────────────────────── */}
+        <div ref={containerRef} className={cn("flex-1 overflow-y-auto transition-all duration-300")}>
+          {/* Surah header */}
+          {surahData && (
+            <div className="flex flex-col items-center pt-6 pb-5 border-b border-white/5 px-4">
+              <p className="text-white/25 text-[10px] font-bold uppercase tracking-widest mb-1">
+                {surahData.surah.revelationType} · {surahData.surah.numberOfAyahs} verses
+              </p>
+              <p className="font-bold text-base text-white">{surahData.surah.englishName}</p>
+              <p className="text-white/35 text-xs">{surahData.surah.englishNameTranslation}</p>
+              <p className="mt-3 text-xl text-white/45" dir="rtl" style={{ fontFamily: "'Amiri', serif" }}>{surahData.surah.name}</p>
+              {showBismillahHeader && (
+                <p className="mt-4 text-center" dir="rtl" style={{ fontFamily: "'Amiri Quran','Amiri',serif", fontSize: "1.35rem", color: "rgba(255,255,255,0.45)", lineHeight: 2.2 }}>
+                  {bismillah}
+                </p>
+              )}
+            </div>
+          )}
+
+          {loading && (
+            <div className="flex items-center justify-center py-24">
+              <Loader2 className="w-5 h-5 text-white/20 animate-spin" />
+            </div>
+          )}
+
+          {surahData && (
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-0">
+              {ayahsToShow.map((arabicAyah, idx) => {
+                const transAyah = surahData.translation.find((t) => t.numberInSurah === arabicAyah.numberInSurah);
+                const key = favKey(currentSurahNum, arabicAyah.numberInSurah);
+                const isFav = favorites.has(key);
+                const isStory = storyVerse?.surah === currentSurahNum && storyVerse?.ayah === arabicAyah.numberInSurah;
+
+                return (
+                  <div
+                    id={`ayah-${arabicAyah.numberInSurah}`}
+                    key={arabicAyah.numberInSurah}
+                    className="py-7 border-b border-white/4 last:border-0"
+                  >
+                    {/* Arabic text + inline verse badge at end */}
+                    <p
+                      dir="rtl"
+                      className="text-right text-white leading-[2.6]"
+                      style={{ fontFamily: "'Amiri Quran','Amiri',serif", fontSize: "1.55rem" }}
+                    >
+                      {arabicAyah.text}
+                      {" "}
+                      <AyahBadge n={arabicAyah.numberInSurah} />
+                    </p>
+
+                    {/* Translation */}
+                    {showTranslation && transAyah && (
+                      <p className="mt-3 text-white/40 text-sm leading-relaxed border-l-2 border-white/10 pl-3">
+                        {transAyah.text}
+                      </p>
+                    )}
+
+                    {/* ── ALWAYS-VISIBLE ACTION BAR ───────────────────────── */}
+                    <div className="mt-4 flex items-center justify-between">
+                      {/* Left actions */}
+                      <div className="flex items-center gap-0.5">
+                        {/* Share */}
+                        <button
+                          onClick={() => { setShareVerse({ surah: currentSurahNum, ayah: arabicAyah.numberInSurah }); setSelectedConvIds(new Set()); }}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors text-xs"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Share</span>
+                        </button>
+                        {/* Reflect */}
+                        <button
+                          onClick={() => { setReflectVerse({ surah: currentSurahNum, ayah: arabicAyah.numberInSurah }); setReflectHtml(""); setReflectPublic(false); setReflectDone(false); }}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors text-xs"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Reflect</span>
+                        </button>
+                        {/* Public reflections */}
+                        <button
+                          onClick={() => openDrawer(currentSurahNum, arabicAyah.numberInSurah)}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-white/30 hover:text-emerald-400/70 hover:bg-white/5 transition-colors text-xs"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Reflections</span>
+                        </button>
+                        {/* Add to story */}
+                        <button
+                          onClick={() => postStory(currentSurahNum, arabicAyah.numberInSurah)}
+                          disabled={storyPosting && isStory}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-white/30 hover:text-purple-400/70 hover:bg-white/5 transition-colors text-xs disabled:opacity-50"
+                        >
+                          {isStory && storySuccess
+                            ? <CheckCheck className="w-3.5 h-3.5 text-purple-400" />
+                            : <ImagePlus className="w-3.5 h-3.5" />}
+                          <span className="hidden sm:inline">{isStory && storySuccess ? "Added!" : "Story"}</span>
+                        </button>
+                      </div>
+
+                      {/* Right: favorite */}
+                      <button
+                        onClick={() => toggleFavorite(currentSurahNum, arabicAyah.numberInSurah)}
+                        className={cn("p-1.5 rounded-lg transition-colors", isFav ? "text-amber-400" : "text-white/25 hover:text-amber-400/60")}
+                      >
+                        <Heart className={cn("w-4 h-4", isFav && "fill-amber-400")} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
-      )}
 
-      {/* Verses */}
-      <div ref={containerRef} className="flex-1 overflow-y-auto">
-        {loading && (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-6 h-6 text-white/20 animate-spin" />
-          </div>
-        )}
-        {surahData && (
-          <div className="max-w-2xl mx-auto px-5 py-6 space-y-10">
-            {ayahsToShow.map((arabicAyah) => {
-              const transAyah = surahData.translation.find((t) => t.numberInSurah === arabicAyah.numberInSurah);
-              const key = favKey(currentSurahNum, arabicAyah.numberInSurah);
-              const isFav = favorites.has(key);
-              return (
-                <div id={`ayah-${arabicAyah.numberInSurah}`} key={arabicAyah.numberInSurah} className="group relative">
-                  {/* Verse number */}
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-7 h-7 rounded-full border border-amber-500/25 flex items-center justify-center flex-shrink-0">
-                      <span className="text-[11px] text-amber-500/60 font-bold">{arabicAyah.numberInSurah}</span>
-                    </div>
-                    <div className="h-px flex-1 bg-white/5" />
-                  </div>
-                  {/* Arabic */}
-                  <p dir="rtl" className="text-right text-white" style={{ fontFamily: "'Amiri Quran', 'Amiri', serif", fontSize: "1.6rem", lineHeight: 2.5, letterSpacing: 0 }}>
-                    {arabicAyah.text}
-                  </p>
-                  {/* Translation */}
-                  {showTranslation && transAyah && (
-                    <p className="mt-3 text-white/45 text-sm leading-relaxed" style={{ fontFamily: "'Inter', sans-serif" }}>
-                      {transAyah.text}
-                    </p>
-                  )}
-                  {/* Action buttons — visible on hover */}
-                  <div className="mt-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {/* Share */}
-                    <button
-                      onClick={() => { setShareVerse({ surah: currentSurahNum, ayah: arabicAyah.numberInSurah }); setSelectedConvIds(new Set()); }}
-                      className="p-1.5 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors"
-                      title="Share verse"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                    </button>
-                    {/* Reflect */}
-                    <button
-                      onClick={() => openReflect(currentSurahNum, arabicAyah.numberInSurah)}
-                      className="p-1.5 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors"
-                      title="Add reflection"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    {/* Favorite */}
-                    <button
-                      onClick={() => toggleFavorite(currentSurahNum, arabicAyah.numberInSurah)}
-                      className={cn("p-1.5 rounded-lg transition-colors", isFav ? "text-amber-400" : "text-white/30 hover:text-amber-400/70 hover:bg-white/5")}
-                      title={isFav ? "Remove bookmark" : "Bookmark verse"}
-                    >
-                      <Heart className={cn("w-3.5 h-3.5", isFav && "fill-amber-400")} />
-                    </button>
-                  </div>
+        {/* ── REFLECTIONS DRAWER (right side) ─────────────────── */}
+        {drawerOpen && (
+          <div className="flex-shrink-0 w-full sm:w-[340px] border-l border-white/8 bg-[#111] flex flex-col overflow-hidden">
+            {/* Drawer header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/8">
+              <div>
+                <p className="font-bold text-sm text-white">Reflections</p>
+                {drawerVerse && surahData && (
+                  <p className="text-xs text-white/35">{surahData.surah.englishName} · {drawerVerse.surah}:{drawerVerse.ayah}</p>
+                )}
+              </div>
+              <button onClick={() => setDrawerVerse(null)} className="p-1.5 text-white/30 hover:text-white rounded-full hover:bg-white/8">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Write reflection in drawer */}
+            <div className="px-4 py-3 border-b border-white/8 flex-shrink-0">
+              <RichEditor
+                html={drawerWriteHtml}
+                onChange={setDrawerWriteHtml}
+                placeholder="Share your reflection on this verse…"
+              />
+              <div className="flex items-center justify-between mt-2">
+                <button
+                  onClick={() => setDrawerWritePublic((v) => !v)}
+                  className={cn("flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full transition-colors", drawerWritePublic ? "bg-emerald-900/40 text-emerald-400 border border-emerald-700/30" : "bg-white/8 text-white/35")}
+                >
+                  {drawerWritePublic ? <Globe className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+                  {drawerWritePublic ? "Public" : "Private"}
+                </button>
+                <button
+                  onClick={saveDrawerReflection}
+                  disabled={drawerWriteSaving || !drawerWriteHtml.replace(/<[^>]+>/g, "").trim()}
+                  className="px-4 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 disabled:opacity-40 transition-colors"
+                >
+                  {drawerWriteSaving ? "Saving…" : "Post"}
+                </button>
+              </div>
+            </div>
+
+            {/* Community reflections list */}
+            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-5">
+              {drawerLoading && (
+                <div className="flex justify-center py-8"><Loader2 className="w-4 h-4 animate-spin text-white/20" /></div>
+              )}
+              {!drawerLoading && drawerReflections.length === 0 && (
+                <div className="text-center py-10">
+                  <MessageSquare className="w-8 h-8 text-white/10 mx-auto mb-2" />
+                  <p className="text-sm text-white/20">No reflections yet.</p>
+                  <p className="text-xs text-white/15 mt-1">Be the first to share yours.</p>
                 </div>
-              );
-            })}
+              )}
+              {drawerReflections.map((r) => (
+                <ReflectionCard key={r.reflection.id} r={r} />
+              ))}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Bottom nav */}
-      <div className="flex-shrink-0 flex items-center justify-between px-6 py-3.5 border-t border-white/8 bg-[#0d0d0d]">
+      {/* ── BOTTOM NAV ───────────────────────────────────────── */}
+      <div className="flex-shrink-0 flex items-center justify-between px-6 py-3 border-t border-white/8 bg-[#0d0d0d]">
         <button onClick={() => { if (currentSurahNum > 1) setCurrentSurahNum((n) => n - 1); }} disabled={currentSurahNum <= 1}
-          className="flex items-center gap-1.5 text-sm font-semibold text-white/50 hover:text-white disabled:opacity-20 transition-colors">
-          <ChevronLeft className="w-4 h-4" /> Previous
+          className="flex items-center gap-1.5 text-sm font-semibold text-white/40 hover:text-white disabled:opacity-20 transition-colors">
+          <ChevronLeft className="w-4 h-4" /> Prev
         </button>
         <span className="text-xs text-white/20">{currentSurahNum} / 114</span>
         <button onClick={() => { if (currentSurahNum < 114) setCurrentSurahNum((n) => n + 1); }} disabled={currentSurahNum >= 114}
-          className="flex items-center gap-1.5 text-sm font-semibold text-white/50 hover:text-white disabled:opacity-20 transition-colors">
+          className="flex items-center gap-1.5 text-sm font-semibold text-white/40 hover:text-white disabled:opacity-20 transition-colors">
           Next <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* ========= Surah List Overlay ========= */}
+      {/* ══════════════════════════════════════════════════════
+          OVERLAYS
+      ══════════════════════════════════════════════════════ */}
+
+      {/* ── Surah list ───────────────────────────────────────── */}
       {showSurahList && (
         <div className="absolute inset-0 z-10 bg-[#0d0d0d] flex flex-col">
           <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8">
-            <button onClick={() => { setShowSurahList(false); setSurahSearch(""); }} className="p-1.5 rounded-full hover:bg-white/8 text-white/50">
+            <button onClick={() => { setShowSurahList(false); setSurahSearch(""); }} className="p-1.5 rounded-full hover:bg-white/8 text-white/40">
               <X className="w-4 h-4" />
             </button>
             <div className="flex-1 flex items-center gap-2 bg-white/8 rounded-full px-3 py-2">
               <Search className="w-4 h-4 text-white/30" />
-              <input autoFocus type="text" placeholder="Search surah..." value={surahSearch}
+              <input autoFocus type="text" placeholder="Search surah…" value={surahSearch}
                 onChange={(e) => setSurahSearch(e.target.value)}
-                className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/30" />
+                className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/25" />
             </div>
           </div>
           <div className="flex-1 overflow-y-auto">
@@ -328,56 +589,49 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
               <button key={s.number} onClick={() => { setCurrentSurahNum(s.number); setShowSurahList(false); setSurahSearch(""); }}
                 className={cn("w-full flex items-center gap-4 px-5 py-3 hover:bg-white/5 transition-colors", currentSurahNum === s.number && "bg-white/8")}>
                 <div className="w-8 h-8 rounded-full border border-amber-500/20 flex items-center justify-center flex-shrink-0">
-                  <span className="text-xs text-amber-500/50 font-bold">{s.number}</span>
+                  <span className="text-[11px] text-amber-500/50 font-bold">{s.number}</span>
                 </div>
                 <div className="flex-1 text-left">
                   <p className="font-semibold text-sm text-white">{s.englishName}</p>
                   <p className="text-xs text-white/30">{s.englishNameTranslation} · {s.numberOfAyahs}v</p>
                 </div>
-                <p className="text-lg text-white/40" style={{ fontFamily: "'Amiri', serif" }} dir="rtl">{s.name}</p>
+                <p className="text-lg text-white/35" dir="rtl" style={{ fontFamily: "'Amiri',serif" }}>{s.name}</p>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* ========= Multi-Share Overlay ========= */}
+      {/* ── Share overlay ────────────────────────────────────── */}
       {shareVerse && (
-        <div className="absolute inset-0 z-20 bg-black/75 flex items-end sm:items-center justify-center p-4">
-          <div className="bg-[#1a1a1a] rounded-2xl w-full max-w-sm border border-white/8 shadow-2xl overflow-hidden">
+        <div className="absolute inset-0 z-20 bg-black/80 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-[#1c1c1c] rounded-2xl w-full max-w-sm border border-white/8 shadow-2xl overflow-hidden">
             <div className="flex justify-between items-center px-5 py-4 border-b border-white/8">
               <div>
                 <p className="font-bold text-white text-sm">Share verse</p>
-                <p className="text-xs text-white/40">{surahData?.surah.englishName} {shareVerse.surah}:{shareVerse.ayah}</p>
+                <p className="text-xs text-white/35">{surahData?.surah.englishName} {shareVerse.surah}:{shareVerse.ayah}</p>
               </div>
-              <button onClick={() => setShareVerse(null)} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShareVerse(null)} className="text-white/35 hover:text-white"><X className="w-4 h-4" /></button>
             </div>
             {shareSuccess ? (
-              <div className="py-10 text-center">
-                <CheckCheck className="w-8 h-8 text-green-400 mx-auto mb-2" />
-                <p className="text-green-400 font-semibold">Shared!</p>
+              <div className="py-12 text-center">
+                <CheckCheck className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+                <p className="text-emerald-400 font-bold">Sent!</p>
               </div>
             ) : (
               <>
-                <div className="max-h-60 overflow-y-auto divide-y divide-white/5">
-                  {conversations.length === 0 && (
-                    <p className="text-white/30 text-sm text-center py-8">No conversations yet</p>
-                  )}
+                <div className="max-h-56 overflow-y-auto divide-y divide-white/5">
+                  {conversations.length === 0 && <p className="text-white/25 text-sm text-center py-8">No conversations yet</p>}
                   {conversations.map((conv) => {
                     const other = conv.members.find((m) => m.id !== session?.userId);
                     const name = conv.isGroup ? (conv.name || conv.members.filter((m) => m.id !== session?.userId).map((m) => m.name.split(" ")[0]).join(", ")) : (other?.name ?? "");
                     const checked = selectedConvIds.has(conv.id);
                     return (
-                      <button key={conv.id} onClick={() => {
-                        setSelectedConvIds((prev) => {
-                          const n = new Set(prev);
-                          if (n.has(conv.id)) n.delete(conv.id); else n.add(conv.id);
-                          return n;
-                        });
-                      }} className="w-full flex items-center gap-3 px-5 py-3 hover:bg-white/5 transition-colors text-left">
+                      <button key={conv.id} onClick={() => setSelectedConvIds((p) => { const n = new Set(p); n.has(conv.id) ? n.delete(conv.id) : n.add(conv.id); return n; })}
+                        className="w-full flex items-center gap-3 px-5 py-3 hover:bg-white/5 transition-colors text-left">
                         <div className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0" style={{ backgroundColor: other?.colorTheme || "#555" }}>{name[0]}</div>
                         <span className="font-medium text-sm text-white flex-1 truncate">{name}</span>
-                        <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all", checked ? "border-emerald-400 bg-emerald-400" : "border-white/20")}>
+                        <div className={cn("w-5 h-5 rounded-full border-2 transition-all flex items-center justify-center", checked ? "border-emerald-400 bg-emerald-400" : "border-white/20")}>
                           {checked && <div className="w-2 h-2 bg-white rounded-full" />}
                         </div>
                       </button>
@@ -387,7 +641,7 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
                 <div className="p-4 border-t border-white/8">
                   <button onClick={doShare} disabled={sharing || selectedConvIds.size === 0}
                     className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm disabled:opacity-40 transition-colors">
-                    {sharing ? "Sharing..." : `Share to ${selectedConvIds.size > 0 ? selectedConvIds.size : ""} ${selectedConvIds.size === 1 ? "chat" : "chats"}`}
+                    {sharing ? "Sending…" : `Share to ${selectedConvIds.size || ""} ${selectedConvIds.size === 1 ? "chat" : "chats"}`}
                   </button>
                 </div>
               </>
@@ -396,79 +650,58 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
         </div>
       )}
 
-      {/* ========= Reflect Overlay ========= */}
+      {/* ── Reflect modal (full editor) ───────────────────────── */}
       {reflectVerse && (
-        <div className="absolute inset-0 z-20 bg-black/75 flex items-end sm:items-center justify-center p-4">
-          <div className="bg-[#1a1a1a] rounded-2xl w-full max-w-sm border border-white/8 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+        <div className="absolute inset-0 z-20 bg-black/80 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-[#1c1c1c] rounded-2xl w-full max-w-lg border border-white/8 shadow-2xl overflow-hidden">
             <div className="flex justify-between items-center px-5 py-4 border-b border-white/8">
               <div>
-                <p className="font-bold text-white text-sm">Reflection</p>
-                <p className="text-xs text-white/40">{surahData?.surah.englishName} {reflectVerse.surah}:{reflectVerse.ayah}</p>
+                <p className="font-bold text-white text-sm">My Reflection</p>
+                {surahData && <p className="text-xs text-white/35">{surahData.surah.englishName} · {reflectVerse.surah}:{reflectVerse.ayah}</p>}
               </div>
-              <button onClick={() => setReflectVerse(null)} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
+              <button onClick={() => setReflectVerse(null)} className="text-white/35 hover:text-white"><X className="w-4 h-4" /></button>
             </div>
-
-            <div className="overflow-y-auto flex-1">
-              {/* Write new reflection */}
-              <div className="p-4 border-b border-white/8">
-                <textarea
-                  value={reflectText}
-                  onChange={(e) => setReflectText(e.target.value)}
-                  placeholder="Write your reflection on this verse..."
-                  rows={3}
-                  className="w-full bg-white/6 rounded-xl p-3 text-sm text-white placeholder:text-white/30 outline-none resize-none border border-white/10 focus:border-white/25"
-                />
-                <div className="flex items-center justify-between mt-2">
-                  <button onClick={() => setReflectPublic((v) => !v)}
-                    className={cn("flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full transition-colors", reflectPublic ? "bg-emerald-900/50 text-emerald-400 border border-emerald-700/40" : "bg-white/8 text-white/40")}>
-                    {reflectPublic ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                    {reflectPublic ? "Public" : "Private"}
-                  </button>
-                  <button onClick={saveReflection} disabled={!reflectText.trim() || reflectSaving}
-                    className="px-4 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 hover:bg-emerald-500 transition-colors">
-                    {reflectDone ? "Saved ✓" : reflectSaving ? "Saving..." : "Save"}
-                  </button>
+            <div className="p-4">
+              {reflectDone ? (
+                <div className="py-8 text-center">
+                  <CheckCheck className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+                  <p className="text-emerald-400 font-bold">Reflection saved</p>
                 </div>
-              </div>
-              {/* Community reflections */}
-              {reflections.length > 0 && (
-                <div className="px-4 py-3">
-                  <p className="text-xs text-white/30 font-bold uppercase tracking-widest mb-3">Community Reflections</p>
-                  <div className="space-y-4">
-                    {reflections.map((r) => (
-                      <div key={r.reflection.id} className="flex gap-3">
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style={{ backgroundColor: r.user?.colorTheme || "#555" }}>
-                          {(r.user?.name || "?")[0]}
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold text-white/60">{r.user?.name}</p>
-                          <p className="text-sm text-white/80 mt-0.5 leading-relaxed">{r.reflection.text}</p>
-                          <p className="text-[10px] text-white/25 mt-1">{r.reflection.isPublic ? "Public" : "Private"}</p>
-                        </div>
-                      </div>
-                    ))}
+              ) : (
+                <>
+                  <RichEditor html={reflectHtml} onChange={setReflectHtml} placeholder="Write your reflection on this verse…" />
+                  <div className="flex items-center justify-between mt-3">
+                    <button onClick={() => setReflectPublic((v) => !v)}
+                      className={cn("flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full transition-colors", reflectPublic ? "bg-emerald-900/40 text-emerald-400 border border-emerald-700/30" : "bg-white/8 text-white/40")}>
+                      {reflectPublic ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                      {reflectPublic ? "Public" : "Private"}
+                    </button>
+                    <button onClick={saveReflection} disabled={reflectSaving || !reflectHtml.replace(/<[^>]+>/g, "").trim()}
+                      className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-40 transition-colors">
+                      {reflectSaving ? "Saving…" : "Save Reflection"}
+                    </button>
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* ========= Favorites Overlay ========= */}
+      {/* ── Favourites overlay ────────────────────────────────── */}
       {showFavorites && (
         <div className="absolute inset-0 z-10 bg-[#0d0d0d] flex flex-col">
           <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8">
-            <button onClick={() => setShowFavorites(false)} className="p-1.5 rounded-full hover:bg-white/8 text-white/50"><X className="w-4 h-4" /></button>
-            <h2 className="font-bold text-white text-base">Bookmarked Verses</h2>
-            <span className="text-white/30 text-sm ml-auto">{favList.length}</span>
+            <button onClick={() => setShowFavorites(false)} className="p-1.5 rounded-full hover:bg-white/8 text-white/40"><X className="w-4 h-4" /></button>
+            <h2 className="font-bold text-white text-base">Favourites</h2>
+            <span className="text-white/25 text-sm ml-auto">{favList.length} verses</span>
           </div>
           <div className="flex-1 overflow-y-auto">
             {favList.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 text-white/20">
+              <div className="flex flex-col items-center justify-center py-20 text-white/15">
                 <Heart className="w-10 h-10 mb-3" />
-                <p className="text-sm">No bookmarks yet</p>
-                <p className="text-xs mt-1 opacity-60">Hover a verse and tap ♥</p>
+                <p className="text-sm">No favourites yet</p>
+                <p className="text-xs mt-1 opacity-60">Tap ♥ on any verse</p>
               </div>
             ) : (
               <div className="max-w-2xl mx-auto divide-y divide-white/5">
@@ -477,14 +710,12 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
                     className="w-full text-left px-5 py-5 hover:bg-white/4 transition-colors">
                     <div className="flex items-center gap-2 mb-2">
                       <span className="text-xs font-bold text-amber-400/70">{fav.surahNameEn} {fav.surahNum}:{fav.ayahNum}</span>
-                      <span className="text-xs text-white/30" dir="rtl" style={{ fontFamily: "'Amiri', serif" }}>{fav.surahNameAr}</span>
+                      <span className="text-xs text-white/25" dir="rtl" style={{ fontFamily: "'Amiri',serif" }}>{fav.surahNameAr}</span>
                     </div>
-                    <p dir="rtl" className="text-right text-white/70" style={{ fontFamily: "'Amiri Quran', 'Amiri', serif", fontSize: "1.2rem", lineHeight: 2.2 }}>
+                    <p dir="rtl" className="text-right text-white/65" style={{ fontFamily: "'Amiri Quran','Amiri',serif", fontSize: "1.2rem", lineHeight: 2.2 }}>
                       {fav.arabic}
                     </p>
-                    {fav.translation && (
-                      <p className="text-xs text-white/35 mt-2 leading-relaxed line-clamp-2">{fav.translation}</p>
-                    )}
+                    {fav.translation && <p className="text-xs text-white/30 mt-2 leading-relaxed line-clamp-2">{fav.translation}</p>}
                   </button>
                 ))}
               </div>
