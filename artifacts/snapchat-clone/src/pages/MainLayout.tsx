@@ -99,7 +99,7 @@ export default function MainLayout() {
 
           <div className="flex items-center gap-2 flex-1">
             <AyatLogo size={28} />
-            <span className="font-black text-white text-base">Ayat</span>
+            <span className="font-black text-white text-base">QuranChat</span>
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
@@ -182,7 +182,7 @@ export default function MainLayout() {
 
         {/* Footer */}
         <div className="px-4 py-2.5 border-t border-white/8">
-          <p className="text-xs text-white/25">@{session?.username} · 🔥 Streaks from shared verses</p>
+          <p className="text-xs text-white/25">@{session?.username} · QuranChat</p>
         </div>
       </div>
 
@@ -197,7 +197,7 @@ export default function MainLayout() {
           <div className="flex-1 flex flex-col items-center justify-center gap-6">
             <div className="text-center">
               <AyatLogo size={80} className="mx-auto mb-4 opacity-30" />
-              <p className="font-black text-2xl text-white/10">Ayat</p>
+              <p className="font-black text-2xl text-white/10">QuranChat</p>
               <p className="text-white/20 text-sm mt-2">Select a conversation or read Quran</p>
             </div>
             <button

@@ -53,8 +53,7 @@ export default function Onboarding() {
         {/* Logo — always visible */}
         <div className="flex flex-col items-center mb-8">
           <AyatLogo size={72} className="mb-3 drop-shadow-lg" />
-          <h1 className="text-2xl font-black text-white">Ayat</h1>
-          <p className="text-amber-400/50 text-base mt-0.5" style={{ fontFamily: "'Amiri', serif" }} dir="rtl">آيات</p>
+          <h1 className="text-2xl font-black text-white">QuranChat</h1>
         </div>
 
         {/* Step dots */}
@@ -157,8 +156,8 @@ export default function Onboarding() {
               <div className="w-20 h-20 rounded-full flex items-center justify-center text-white font-black text-3xl mx-auto mb-4 shadow-xl" style={{ backgroundColor: color }}>
                 {name.trim()[0]?.toUpperCase() || "?"}
               </div>
-              <p className="text-white font-bold text-2xl">Ahlan, {name.trim().split(" ")[0]}!</p>
-              <p className="text-amber-400/60 text-xl mt-1" style={{ fontFamily: "'Amiri', serif" }} dir="rtl">أهلاً وسهلاً</p>
+              <p className="text-white font-bold text-2xl">Welcome, {name.trim().split(" ")[0]}!</p>
+              <p className="text-emerald-500/60 text-sm mt-1 font-medium tracking-wide">You're all set on QuranChat</p>
             </div>
 
             <div className="bg-white/5 rounded-2xl px-5 py-4 text-left space-y-3 border border-white/8">
