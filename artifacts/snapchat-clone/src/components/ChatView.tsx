@@ -13,7 +13,19 @@ import {
 import Picker from "@emoji-mart/react";
 import data from "@emoji-mart/data";
 
-const QUICK_REACTIONS = ["❤️", "🤲", "سُبْحَانَ", "🌿", "✨", "😢"];
+const QUICK_REACTIONS = ["❤️", "🤲", "⭐", "🌟"];
+
+// Detect messages that are emoji-only (no plain text)
+function isEmojiOnly(str: string): boolean {
+  const trimmed = str.trim();
+  if (!trimmed || trimmed.length > 12) return false;
+  const withoutEmoji = trimmed
+    .replace(/\p{Emoji_Presentation}/gu, "")
+    .replace(/\p{Emoji}\uFE0F/gu, "")
+    .replace(/[\u200D\uFE0E\uFE0F]/gu, "")
+    .replace(/\s/g, "");
+  return withoutEmoji.length === 0;
+}
 
 function formatRelTime(ts: string): string {
   const diff = Date.now() - new Date(ts).getTime();
@@ -129,43 +141,48 @@ function MessageBubble({
   onReply: (msg: OptimisticMessage) => void;
   onReact: (msgId: string, emoji: string) => void;
 }) {
-  const [showReactBar, setShowReactBar] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const isSending = msg._localStatus === "sending";
   const isFailed = msg._localStatus === "failed";
+  const emojiOnly = msg.type === "text" && isEmojiOnly(msg.content);
 
   return (
     <div
       className={cn("flex flex-col", isMe ? "items-end" : "items-start", isSending && "opacity-70")}
-      onMouseEnter={() => setShowReactBar(true)}
-      onMouseLeave={() => setShowReactBar(false)}
+      onMouseEnter={() => setShowActions(true)}
+      onMouseLeave={() => setShowActions(false)}
     >
       {!isMe && <span className="text-xs font-semibold mb-0.5 ml-1" style={{ color: senderColor || "#aaa" }}>{senderName}</span>}
 
       {/* Reply quote */}
       {parentMsg && (
-        <div className={cn("mb-1 max-w-[75%] px-3 py-1.5 rounded-xl border-l-2 bg-white/4 text-xs text-white/40 truncate", isMe ? "border-white/30" : "border-white/20")}>
+        <div className={cn("mb-1 max-w-[260px] px-3 py-1.5 rounded-xl border-l-2 bg-white/4 text-xs text-white/40 truncate", isMe ? "border-white/30" : "border-white/20")}>
           {parentMsg.type === "verse" ? (() => { const v = parseVerseShare(parentMsg.content); return v ? `${v.surahNameEn} ${v.surah}:${v.ayah}` : "Verse"; })() : parentMsg.content}
         </div>
       )}
 
-      <div className="group relative flex items-end gap-1">
-        {/* Hover actions */}
-        {showReactBar && !isSending && !isFailed && (
-          <div className={cn("flex items-center gap-0.5 mb-0.5", isMe ? "order-first mr-1" : "order-last ml-1")}>
-            {/* Quick reactions */}
-            {QUICK_REACTIONS.slice(0, 4).map((e) => (
+      {/* Bubble + floating actions */}
+      <div className="relative">
+        {/* Floating action bar — absolutely positioned, never shifts the bubble */}
+        {showActions && !isSending && !isFailed && (
+          <div className={cn(
+            "absolute -top-9 flex items-center gap-0.5 bg-[#252525] rounded-full px-1.5 py-1 shadow-xl border border-white/10 z-20 whitespace-nowrap",
+            isMe ? "right-0" : "left-0"
+          )}>
+            {QUICK_REACTIONS.map((e) => (
               <button key={e} onClick={() => onReact(msg.id, e)}
-                className="text-sm w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors" title={e}>
+                className="text-base w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors">
                 {e}
               </button>
             ))}
-            <button onClick={() => onReply(msg)} className="w-6 h-6 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors text-white/30 hover:text-white">
-              <Reply className="w-3 h-3" />
+            <div className="w-px h-4 bg-white/10 mx-0.5" />
+            <button onClick={() => onReply(msg)} className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors text-white/35 hover:text-white">
+              <Reply className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Bubble content */}
+        {/* Bubble content — width never affected by actions */}
         {msg.type === "verse" ? (
           <VerseCard msg={msg} isMe={isMe} onReadMore={() => {
             const v = parseVerseShare(msg.content);
@@ -177,8 +194,19 @@ function MessageBubble({
           </div>
         ) : msg.type === "voice" ? (
           <VoiceMessage msg={msg} isMe={isMe} />
+        ) : emojiOnly ? (
+          /* Emoji-only: big emoji, no bubble box */
+          <div className="text-4xl leading-none select-none px-1 py-0.5">
+            {msg.content}
+          </div>
         ) : (
-          <div className={cn("px-4 py-2 rounded-2xl max-w-[75%] text-sm leading-relaxed break-words", isMe ? "bg-white text-black rounded-br-sm" : "bg-white/10 text-white rounded-bl-sm", isFailed && "ring-1 ring-red-500/50")}>
+          /* Regular text bubble — w-fit ensures natural wrapping, max-w caps it */
+          <div className={cn(
+            "px-4 py-2.5 rounded-2xl w-fit text-sm leading-relaxed break-words",
+            "max-w-[280px] sm:max-w-xs",
+            isMe ? "bg-white text-black rounded-br-sm" : "bg-white/10 text-white rounded-bl-sm",
+            isFailed && "ring-1 ring-red-500/50"
+          )}>
             {msg.content}
           </div>
         )}
