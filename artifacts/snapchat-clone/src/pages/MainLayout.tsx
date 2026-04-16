@@ -119,7 +119,10 @@ export default function MainLayout() {
         </div>
 
         {/* Stories */}
-        <Stories onAddStory={() => setShowQuran({})} />
+        <Stories
+          onAddStory={() => setShowQuran({})}
+          onReadVerse={(surah, ayah) => setShowQuran({ surah, ayah })}
+        />
 
         {/* Quran button with progress */}
         <button

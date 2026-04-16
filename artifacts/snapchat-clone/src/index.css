@@ -141,6 +141,14 @@ em-emoji-picker {
   margin: 4px 0;
 }
 
+/* Tafsir HTML content styling */
+.tafsir-content p { margin-bottom: 0.75rem; color: rgba(255,255,255,0.62); line-height: 1.75; }
+.tafsir-content h1, .tafsir-content h2, .tafsir-content h3 { color: rgba(255,255,255,0.85); font-weight: 700; margin: 1rem 0 0.4rem; font-size: 0.9rem; }
+.tafsir-content strong, .tafsir-content b { color: rgba(255,255,255,0.85); font-weight: 600; }
+.tafsir-content em, .tafsir-content i { color: rgba(255,255,255,0.55); font-style: italic; }
+.tafsir-content a { color: #34d399; text-decoration: none; }
+.tafsir-content blockquote { border-left: 2px solid rgba(255,255,255,0.12); padding-left: 0.75rem; color: rgba(255,255,255,0.45); font-style: italic; margin: 0.5rem 0; }
+
 /* Hide scrollbar but keep scrolling */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
