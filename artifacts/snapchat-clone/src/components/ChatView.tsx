@@ -163,11 +163,11 @@ function MessageBubble({
 
       {/* Bubble + floating actions */}
       <div className="relative">
-        {/* Floating action bar — absolutely positioned, never shifts the bubble */}
+        {/* Floating action bar — beside the bubble, never shifts layout */}
         {showActions && !isSending && !isFailed && (
           <div className={cn(
-            "absolute -top-9 flex items-center gap-0.5 bg-[#252525] rounded-full px-1.5 py-1 shadow-xl border border-white/10 z-20 whitespace-nowrap",
-            isMe ? "right-0" : "left-0"
+            "absolute top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-[#252525] rounded-full px-1.5 py-1 shadow-xl border border-white/10 z-20 whitespace-nowrap",
+            isMe ? "right-full mr-2" : "left-full ml-2"
           )}>
             {QUICK_REACTIONS.map((e) => (
               <button key={e} onClick={() => onReact(msg.id, e)}
