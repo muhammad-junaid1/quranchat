@@ -38,7 +38,7 @@ function formatRelTime(ts: string): string {
 }
 
 function base64ToUrl(b: string) {
-  if (b.startsWith("data:") || b.startsWith("http")) return b;
+  if (b.startsWith("data:") || b.startsWith("http") || b.startsWith("/")) return b;
   return `data:audio/webm;base64,${b}`;
 }
 
@@ -328,12 +328,28 @@ export default function ChatView({ conversation, onBack }: Props) {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
         if (blob.size < 100) { setIsRecording(false); setRecordDuration(0); return; }
+        const dur = recordDuration;
+        setIsRecording(false); setRecordDuration(0);
+
+        // Convert blob to base64 then upload to server for a stable URL
         const reader = new FileReader();
         reader.onload = async (ev) => {
-          const b64 = (ev.target?.result as string).split(",")[1];
-          const dur = recordDuration;
-          setIsRecording(false); setRecordDuration(0);
-          await sendMessage(conversation.id, "voice", b64, dur);
+          const dataUrl = ev.target?.result as string;
+          const [header, b64] = dataUrl.split(",");
+          const mimeType = header.match(/:(.*?);/)?.[1] ?? "audio/webm";
+          try {
+            const res = await fetch("/api/voice/upload", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ data: b64, mimeType }),
+            });
+            if (!res.ok) throw new Error("Upload failed");
+            const { url } = await res.json();
+            await sendMessage(conversation.id, "voice", url, dur);
+          } catch {
+            // Fallback: store full data URL (works for sender, may not for recipient)
+            await sendMessage(conversation.id, "voice", dataUrl, dur);
+          }
         };
         reader.readAsDataURL(blob);
       };
