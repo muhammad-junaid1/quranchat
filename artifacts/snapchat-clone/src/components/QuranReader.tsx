@@ -24,6 +24,20 @@ function markVisited(n: number) {
   const v = getVisited(); v.add(n);
   localStorage.setItem(PROGRESS_KEY, JSON.stringify([...v]));
 }
+
+// ── Reading position persistence ──────────────────────────
+const LAST_POS_KEY = "ayat_last_position";
+export function getLastPosition(): { surah: number; ayah?: number } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_POS_KEY) || "{}");
+    if (saved.surah && saved.surah >= 1 && saved.surah <= 114) return saved;
+  } catch {}
+  return { surah: 1 };
+}
+function savePosition(surah: number, ayah?: number) {
+  localStorage.setItem(LAST_POS_KEY, JSON.stringify({ surah, ayah: ayah ?? undefined }));
+}
+
 function favKey(s: number, a: number) { return `${s}:${a}`; }
 
 // ── Tafsir sources ────────────────────────────────────────
@@ -287,8 +301,10 @@ export default function QuranReader({ onClose, conversations, initialSurah = 1, 
       markVisited(currentSurahNum);
       visited.add(currentSurahNum);
       if (initialAyah) {
+        savePosition(currentSurahNum, initialAyah);
         setTimeout(() => document.getElementById(`ayah-${initialAyah}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
       } else {
+        savePosition(currentSurahNum);
         containerRef.current?.scrollTo({ top: 0 });
       }
     }).catch(() => setLoading(false));

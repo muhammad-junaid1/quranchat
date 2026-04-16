@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import Avatar from "./Avatar";
 import { useApp, type OptimisticMessage } from "@/lib/context";
 import { parseVerseShare } from "@/lib/quran";
-import QuranReader from "./QuranReader";
+import QuranReader, { getLastPosition } from "./QuranReader";
 import {
   ArrowLeft, Image as ImgIcon, Mic, Phone, Send, Smile, X,
   Play, Pause, BookOpen, AlertCircle, Reply, Heart,
@@ -375,7 +375,7 @@ export default function ChatView({ conversation, onBack }: Props) {
             : isOtherOnline ? <p className="text-xs text-green-400">Online</p> : null}
         </div>
         {conversation.streak > 0 && <span className="flex items-center gap-1 text-sm"><span>🔥</span><span className="font-bold text-orange-400">{conversation.streak}</span></span>}
-        <button onClick={() => setQuranOpen({})} className="p-2 rounded-full hover:bg-white/8 text-emerald-400/60 hover:text-emerald-400 transition-colors" title="Open Quran">
+        <button onClick={() => setQuranOpen(getLastPosition())} className="p-2 rounded-full hover:bg-white/8 text-emerald-400/60 hover:text-emerald-400 transition-colors" title="Open Quran">
           <BookOpen className="w-4 h-4" />
         </button>
         <button className="p-2 rounded-full hover:bg-white/8 text-white/50"><Phone className="w-4 h-4" /></button>
@@ -459,7 +459,7 @@ export default function ChatView({ conversation, onBack }: Props) {
 
       {/* Input bar */}
       <div className="px-3 py-3 border-t border-white/8 bg-[#141414] flex items-center gap-2">
-        <button onClick={() => setQuranOpen({})} className="p-2 rounded-full hover:bg-white/8 transition-colors flex-shrink-0">
+        <button onClick={() => setQuranOpen(getLastPosition())} className="p-2 rounded-full hover:bg-white/8 transition-colors flex-shrink-0">
           <BookOpen className="w-5 h-5 text-emerald-400/70 hover:text-emerald-400" />
         </button>
         <div className="flex-1 flex items-center bg-white/8 rounded-full px-4 py-2.5 gap-2">

@@ -4,7 +4,7 @@ import ConversationItem from "@/components/ConversationItem";
 import ChatView from "@/components/ChatView";
 import NewChatModal from "@/components/NewChatModal";
 import ProfileModal from "@/components/ProfileModal";
-import QuranReader from "@/components/QuranReader";
+import QuranReader, { getLastPosition } from "@/components/QuranReader";
 import Stories from "@/components/Stories";
 import AyatLogo from "@/components/AyatLogo";
 import Avatar from "@/components/Avatar";
@@ -76,7 +76,7 @@ export default function MainLayout() {
       <QuranReader
         onClose={handleQuranClose}
         conversations={conversations}
-        initialSurah={showQuran.surah || 1}
+        initialSurah={showQuran.surah ?? 1}
         initialAyah={showQuran.ayah}
       />
     );
@@ -120,13 +120,13 @@ export default function MainLayout() {
 
         {/* Stories */}
         <Stories
-          onAddStory={() => setShowQuran({})}
+          onAddStory={() => setShowQuran(getLastPosition())}
           onReadVerse={(surah, ayah) => setShowQuran({ surah, ayah })}
         />
 
         {/* Quran button with progress */}
         <button
-          onClick={() => setShowQuran({})}
+          onClick={() => setShowQuran(getLastPosition())}
           className="mx-3 mt-2 flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-900/30 hover:bg-emerald-900/50 border border-emerald-700/30 transition-colors overflow-hidden relative"
         >
           <BookOpen className="w-4 h-4 text-emerald-400 flex-shrink-0" />
@@ -204,7 +204,7 @@ export default function MainLayout() {
               <p className="text-white/20 text-sm mt-2">Select a conversation or read Quran</p>
             </div>
             <button
-              onClick={() => setShowQuran({})}
+              onClick={() => setShowQuran(getLastPosition())}
               className="flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-900/30 hover:bg-emerald-900/50 border border-emerald-700/30 transition-colors"
             >
               <BookOpen className="w-4 h-4 text-emerald-400" />
