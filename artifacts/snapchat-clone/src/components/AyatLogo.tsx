@@ -7,18 +7,22 @@ export default function AyatLogo({ size = 64, className = "" }: { size?: number;
       height={size}
       className={className}
     >
-      {/* Solid green background */}
-      <rect width="100" height="100" rx="22" fill="#0e7a4f" />
-      {/* Chat bubble body */}
-      <path
-        d="M20 28 Q20 18 30 18 L70 18 Q80 18 80 28 L80 58 Q80 68 70 68 L46 68 L34 80 L34 68 L30 68 Q20 68 20 58 Z"
-        fill="white"
-      />
-      {/* Crescent inside bubble */}
-      <circle cx="50" cy="43" r="12" fill="#0e7a4f" />
-      <circle cx="55" cy="38" r="9.5" fill="white" />
-      {/* Small star dot */}
-      <circle cx="65" cy="34" r="2.2" fill="#0e7a4f" />
+      <defs>
+        <linearGradient id="qcg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#0a6640" />
+          <stop offset="100%" stopColor="#0f8454" />
+        </linearGradient>
+      </defs>
+      {/* Background */}
+      <rect width="100" height="100" rx="22" fill="url(#qcg)" />
+      {/* Left page — outer corners rounded, inner edge square */}
+      <path d="M47 18 L24 18 Q15 18 15 27 L15 65 Q15 74 24 74 L47 74 Z" fill="white" />
+      {/* Right page — outer corners rounded, inner edge square */}
+      <path d="M53 18 L76 18 Q85 18 85 27 L85 65 Q85 74 76 74 L53 74 Z" fill="white" />
+      {/* Book binding arc at top — shows the spine/hinge */}
+      <path d="M47 18 Q50 13 53 18" fill="none" stroke="white" strokeWidth="2.8" strokeLinecap="round" />
+      {/* Speech bubble tail from spine bottom — the book speaks */}
+      <path d="M43 74 L50 87 L57 74 Z" fill="white" />
     </svg>
   );
 }
